@@ -80,6 +80,7 @@ onAuthStateChanged(auth, async u => {
   /* orari occupati (pause, assenze, appuntamenti): in tempo reale solo dagli ultimi 7 giorni in avanti; nei giorni più vecchi l'agenda non mostra pause e assenze */
   unsub.push(onSnapshot(query(colB, where('data', '>=', giorniFa(GIORNI_BUSY))), s => { BK = s.docs.map(d => Object.assign({ id: d.id }, d.data())); if (vista === 'agenda' && $('mod').hidden) render(); }));
   pulisciBusy();
+  pulisciStorico();
 
   cacheSync(colR, 'rubrica', d => Object.assign({ id: d.id }, d.data()), l => { RB = l; ridisegna(); });
   cacheSync(colF, 'punti', d => Object.assign({ id: d.id }, d.data()), l => { FM = l.filter(m => !m.annullato); ridisegna(); });
@@ -601,28 +602,74 @@ function vStaff() {
   leggi($('vista'));
   const V = $('vista');
   V.querySelectorAll('[data-sv]').forEach(el => el.onchange = () => { const [i, id] = el.dataset.sv.split('|'); const s = D.staff[+i]; s.servizi = s.servizi || []; if (el.checked) s.servizi.push(id); else s.servizi = s.servizi.filter(x => x !== id); segna(); });
-  V.querySelectorAll('[data-foto]').forEach(el => el.onchange = async () => { const f = el.files[0]; if (!f) return; D.staff[+el.dataset.foto].foto = await riduci(f, 240); segna(); render(); });
+  V.querySelectorAll('[data-foto]').forEach(el => el.onchange = async () => { const f = el.files[0]; if (!f) return; D.staff[+el.dataset.foto].foto = await riduci(f, 240, PESO.staff); segna(); render(); });
   V.querySelectorAll('[data-nofoto]').forEach(el => el.onclick = () => { D.staff[+el.dataset.nofoto].foto = ''; segna(); render(); });
   V.querySelectorAll('[data-del]').forEach(el => el.onclick = async () => { const s = D.staff[+el.dataset.del]; if (!await conferma('Eliminare ' + s.nome + '?', 'Gli appuntamenti già fissati restano in agenda.', 'Elimina')) return; D.staff.splice(+el.dataset.del, 1); segna(); render(); });
   $('addSt').onclick = () => { D.staff.push({ id: nid('s'), nome: 'Nuovo operatore', foto: '', servizi: [] }); segna(); render(); };
 }
-/* riduce una foto e la salva dentro le impostazioni (niente servizi esterni) */
-function riduci(file, lato) { return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => { const s = Math.min(1, lato / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * s); c.height = Math.round(im.height * s); c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); ok(c.toDataURL('image/jpeg', .8)); }; im.onerror = ko; im.src = r.result; }; r.readAsDataURL(file); }); }
+/* riduce una foto e la salva dentro le impostazioni (niente servizi esterni), entro un peso massimo (in caratteri del testo salvato):
+   prima abbassa la qualità, poi, se non basta, la misura. Le immagini con parti trasparenti (es. un logo PNG) restano trasparenti
+   (WebP, oppure PNG dove il browser non sa creare WebP), invece di diventare nere col JPEG. */
+const PESO = { copertina: 100 * 1024, foto: 200 * 1024, mini: 30 * 1024, logo: 30 * 1024, staff: 30 * 1024 };
+const caricaImmagine = blob => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => { const im = new Image(); im.onload = () => ok(im); im.onerror = ko; im.src = r.result; }; r.onerror = ko; r.readAsDataURL(blob); });
+function haTrasparenza(x, w, h) {
+  const d = x.getImageData(0, 0, w, h).data, passo = Math.max(1, Math.floor(d.length / 4 / 40000)) * 4;
+  for (let i = 3; i < d.length; i += passo) if (d[i] < 250) return true;
+  return false;
+}
+async function riduci(file, lato, maxCar = PESO.foto) {
+  const im = await caricaImmagine(file);
+  let l = lato, out = '', trasp = null;
+  for (let giro = 0; giro < 8; giro++) {
+    const sc = Math.min(1, l / Math.max(im.width, im.height)), c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(im.width * sc)); c.height = Math.max(1, Math.round(im.height * sc));
+    const x = c.getContext('2d'); x.drawImage(im, 0, 0, c.width, c.height);
+    if (trasp === null) trasp = file.type !== 'image/jpeg' && haTrasparenza(x, c.width, c.height);
+    if (trasp) {
+      for (const q of [0.9, 0.8, 0.7]) { out = c.toDataURL('image/webp', q); if (!out.startsWith('data:image/webp')) break; if (out.length <= maxCar) return out; }
+      if (!out.startsWith('data:image/webp')) { out = c.toDataURL('image/png'); if (out.length <= maxCar) return out; }
+    } else {
+      for (const q of [0.8, 0.72, 0.64, 0.56]) { out = c.toDataURL('image/jpeg', q); if (out.length <= maxCar) return out; }
+    }
+    l = Math.round(l * 0.85);
+  }
+  return out;
+}
+
+/* copertina salvata prima di questa versione (può pesare centinaia di KB): un tasto la alleggerisce una volta sola.
+   Prima scarica sul dispositivo una copia dell'originale, poi salva solo il campo "cover" (le altre impostazioni non si toccano). */
+const coperturaPesante = () => (!sporco && C.cover && C.cover.length > PESO.copertina * 1.3)
+  ? `<div class="li" style="background:#fff7e0;border-radius:12px;padding:10px"><div class="t"><b>La foto di copertina pesa ${Math.round(C.cover.length / 1024)} KB</b><small>Rallenta l'apertura dell'app e del gestionale. Prima scarichiamo sul tuo dispositivo una copia dell'originale.</small></div><button class="bt sm pri" id="alleggerisci">Alleggerisci</button></div>`
+  : '';
+async function alleggerisciCopertina() {
+  if (sporco) { toast('Prima salva o annulla le modifiche in corso.'); return; }
+  const orig = C.cover; if (!orig) return;
+  try {
+    const a = document.createElement('a'); a.href = orig; a.download = 'copertina-originale-' + iso(new Date()) + (orig.startsWith('data:image/png') ? '.png' : '.jpg');
+    document.body.appendChild(a); a.click(); a.remove();
+    const nuova = await riduci(await (await fetch(orig)).blob(), 1200, PESO.copertina);
+    if (!(nuova.length < orig.length)) { toast('La copertina è già leggera.'); return; }
+    await setDoc(SAL, { cover: nuova, agg: Date.now() }, { merge: true });
+    C.cover = nuova; if (D) D.cover = nuova;
+    toast('Copertina alleggerita: da ' + Math.round(orig.length / 1024) + ' a ' + Math.round(nuova.length / 1024) + ' KB'); render();
+  } catch (e) { toast(e.code === 'permission-denied' ? 'Permesso negato.' : 'Non riuscito. Riprova.'); }
+}
 
 /* ---------- NEGOZIO ---------- */
 function vNegozio() {
-  const img = (k, t, lato) => `<div class="li"><span class="av" style="width:64px;height:64px;border-radius:14px">${D[k] ? `<img src="${esc(D[k])}" alt="">` : ''}</span><div class="t"><b>${t}</b><small>${D[k] ? 'Caricata' : 'Nessuna immagine'}</small></div><label class="bt sm" style="cursor:pointer">Carica<input type="file" accept="image/*" data-img="${k}" data-lato="${lato}" hidden></label>${D[k] ? `<button class="bt sm" data-noimg="${k}">Togli</button>` : ''}</div>`;
+  const img = (k, t, lato, peso) => `<div class="li"><span class="av" style="width:64px;height:64px;border-radius:14px">${D[k] ? `<img src="${esc(D[k])}" alt="">` : ''}</span><div class="t"><b>${t}</b><small>${D[k] ? 'Caricata' : 'Nessuna immagine'}</small></div><label class="bt sm" style="cursor:pointer">Carica<input type="file" accept="image/*" data-img="${k}" data-lato="${lato}" data-peso="${peso}" hidden></label>${D[k] ? `<button class="bt sm" data-noimg="${k}">Togli</button>` : ''}</div>`;
   $('vista').innerHTML = `<div class="card"><h3>Dati del negozio</h3><div class="grid2"><label>Nome<input data-k="nome" value="${esc(D.nome)}"></label><label>Sottotitolo<input data-k="sottotitolo" value="${esc(D.sottotitolo || '')}"></label></div>
     <label style="margin-top:10px">Descrizione<textarea data-k="descrizione">${esc(D.descrizione || '')}</textarea></label>
     <label style="margin-top:10px">Indirizzo<input data-k="indirizzo" value="${esc(D.indirizzo || '')}" placeholder="Via, numero, CAP, città"></label>
     <div class="grid3" style="margin-top:10px"><label>Ragione sociale<input data-k="ragioneSociale" value="${esc(D.ragioneSociale || '')}" placeholder="Es. Salone di Mario Rossi"></label><label>Partita IVA<input data-k="piva" value="${esc(D.piva || '')}"></label><label>Email del salone<input data-k="email" type="email" value="${esc(D.email || '')}"></label></div>
     <div class="grid3" style="margin-top:10px"><label>Telefono<input data-k="telefono" value="${esc(D.telefono || '')}"></label><label>WhatsApp<input data-k="whatsapp" value="${esc(D.whatsapp || '')}" placeholder="+39…"></label><label>Instagram<input data-k="instagram" value="${esc(D.instagram || '')}" placeholder="@nomeprofilo"></label></div></div>
-   <div class="card"><h3>Immagini</h3>${img('logo', 'Logo', 300)}${img('cover', 'Foto di copertina', 1200)}</div>
+   <div class="card"><h3>Immagini</h3>${img('logo', 'Logo', 300, PESO.logo)}${img('cover', 'Foto di copertina', 1200, PESO.copertina)}${coperturaPesante()}</div>
    <div class="card"><h3>Testi legali</h3><p class="hint">Mostrati ai clienti nel profilo. Le parole tra {{ }} si riempiono da sole con i dati qui sopra e con le regole di prenotazione: {{nome}} {{ragione}} {{piva}} {{indirizzo}} {{email}} {{telefono}} {{annullo}} {{anticipo}} {{giorniMax}} {{maxAttive}} {{maxServizi}}; dati dello sviluppatore (Eurogestion): {{svil_nome}} {{svil_piva}} {{svil_sede}} {{svil_email}}. Le righe che iniziano con ## diventano titoli.</p>
     <label>Informativa privacy<textarea data-k="privacy" style="min-height:260px">${esc(D.privacy || window.APP_SEED.privacy)}</textarea></label><button class="bt sm" data-std="privacy" style="margin-top:6px">Ripristina il testo standard</button>
     <label style="margin-top:14px">Termini e condizioni<textarea data-k="termini" style="min-height:260px">${esc(D.termini || window.APP_SEED.termini)}</textarea></label><button class="bt sm" data-std="termini" style="margin-top:6px">Ripristina il testo standard</button></div>`;
   leggi($('vista'));
-  $('vista').querySelectorAll('[data-img]').forEach(el => el.onchange = async () => { const f = el.files[0]; if (!f) return; D[el.dataset.img] = await riduci(f, +el.dataset.lato); segna(); render(); });
+  $('vista').querySelectorAll('[data-img]').forEach(el => el.onchange = async () => { const f = el.files[0]; if (!f) return; D[el.dataset.img] = await riduci(f, +el.dataset.lato, +el.dataset.peso); segna(); render(); });
+  if ($('alleggerisci')) $('alleggerisci').onclick = alleggerisciCopertina;
   $('vista').querySelectorAll('[data-std]').forEach(b => b.onclick = () => { D[b.dataset.std] = window.APP_SEED[b.dataset.std]; segna(); render(); });
   $('vista').querySelectorAll('[data-noimg]').forEach(el => el.onclick = () => { D[el.dataset.noimg] = ''; segna(); render(); });
 }
@@ -677,7 +724,7 @@ function vGalleria() {
     const l = albumDi().filter(x => x.id !== albumSel); albumSel = null; salvaAlbum(l);
   };
   const carica = async (file, id, ordine) => {
-    const [mini, img] = await Promise.all([riduci(file, 420), riduci(file, 1400)]);
+    const [mini, img] = await Promise.all([riduci(file, 420, PESO.mini), riduci(file, 1400, PESO.foto)]);
     const w = writeBatch(db); w.set(doc(colG, id), { id, album: albumSel, mini, ordine, creata: Date.now() }, { merge: true }); w.set(doc(colGF, id), { img }); await w.commit();
   };
   $('gFile').onchange = async e => {
@@ -1069,5 +1116,39 @@ async function pulisciBusy() {
   try { if (localStorage.getItem('pulisciBusy') === iso(new Date())) return; localStorage.setItem('pulisciBusy', iso(new Date())); } catch (e) {}
   try { const s = await getDocs(query(colB, where('data', '<', giorniFa(30)), limit(400))); if (!s.size) return; const w = writeBatch(db); s.docs.forEach(d => w.delete(d.ref)); await w.commit(); } catch (e) {}
 }
+/* privacy: le prenotazioni si conservano al massimo 24 mesi dall'appuntamento.
+   - a ogni apertura si tolgono dalla copia salvata su questo dispositivo quelle più vecchie (anche se le ha cancellate un altro dispositivo);
+   - una volta al giorno si cancellano da Firebase, al massimo 400 alla volta.
+   La data di oggi è quella del server del sito: se il dispositivo non è d'accordo (più di 2 giorni di differenza) o il server non risponde,
+   non si cancella niente. Punti Fidelity, clienti, rubrica, avvisi e galleria non si toccano. */
+const MESI_STORICO = 24;
+async function oggiServer() {
+  try {
+    const r = await fetch(location.href.split('#')[0], { method: 'HEAD', cache: 'no-store' });
+    const d = new Date(r.headers.get('date') || '');
+    if (isNaN(d) || Math.abs(d - Date.now()) > 2 * 864e5) return null;
+    return d;
+  } catch (e) { return null; }
+}
+const limiteStorico = d => iso(new Date(d.getFullYear(), d.getMonth() - MESI_STORICO, d.getDate()));
+async function pulisciStorico() {
+  await storicoPronto;
+  const oggi = await oggiServer(); if (!oggi) return;
+  const lim = limiteStorico(oggi), vecchia = b => typeof b.data === 'string' && b.data < lim;
+  if (PS.some(vecchia)) {
+    PS = PS.filter(b => !vecchia(b));
+    const k = chiaveC('storicoP'), c = await idb.get(k);
+    if (c) { c.docs = c.docs.filter(b => !vecchia(b)); await idb.set(k, c); }
+    unisciP(); ridisegnaFn();
+  }
+  const oggiK = iso(oggi);
+  try { if (localStorage.getItem('pulisciStorico') === oggiK) return; } catch (e) {}
+  try {
+    const s = await getDocs(query(colP, where('data', '<', lim), limit(400)));
+    const da = s.docs.filter(d => vecchia(d.data()));
+    if (da.length) { const w = writeBatch(db); da.forEach(d => w.delete(d.ref)); await w.commit(); }
+    try { localStorage.setItem('pulisciStorico', oggiK); } catch (e) {}
+  } catch (e) { /* es. servizio sospeso: si riprova alla prossima apertura */ }
+}
 /* se qualcosa sembra non aggiornato: svuota i dati salvati sul dispositivo e ricarica tutto */
-async function ricaricaTutto() { await idb.svuota(); try { localStorage.removeItem('pulisciBusy'); } catch (e) {} location.reload(); }
+async function ricaricaTutto() { await idb.svuota(); try { localStorage.removeItem('pulisciBusy'); localStorage.removeItem('pulisciStorico'); } catch (e) {} location.reload(); }
