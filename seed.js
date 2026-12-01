@@ -98,7 +98,7 @@ Nome, cognome, email e telefono sono necessari per prenotare: senza non è possi
 ## 5. Come trattiamo i dati e chi li riceve
 I dati sono trattati con strumenti elettronici e misure di sicurezza adeguate. Possono accedervi il Titolare e il personale del Salone autorizzato. Il Salone usa i dati solo per gestire i tuoi appuntamenti, la Fidelity Card e gli avvisi.
 Per far funzionare l'app ci serviamo di fornitori che agiscono come responsabili del trattamento:
-- Google Ireland Limited (Google Firebase): autenticazione e archiviazione dei dati. Il database si trova in data center dell'Unione Europea.
+- Google Ireland Limited (Google Firebase): autenticazione e archiviazione dei dati. Il database si trova in data center dell'Unione Europea; i dati di accesso degli utenti (Firebase Authentication) sono trattati da Google negli Stati Uniti, nel rispetto del capo V del GDPR.
 - GitHub, Inc.: pubblicazione del sito e dei file dell'app, con registri tecnici di accesso.
 Alcuni fornitori potrebbero trattare dati anche fuori dall'Unione Europea. In questo caso il trasferimento avviene nel rispetto del GDPR, sulla base del Data Privacy Framework UE-USA o delle Clausole Contrattuali Standard approvate dalla Commissione Europea.
 I dati non sono diffusi. Possono essere comunicati alle autorità solo se richiesto dalla legge.
