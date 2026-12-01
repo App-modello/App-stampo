@@ -1,7 +1,7 @@
 /* Gestionale del titolare (stampo). Impostazioni dell'app in ../config.js */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, where, getDocs, limit, orderBy, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, writeBatch, deleteField } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, where, getDocs, limit, orderBy, doc, getDoc, getDocFromServer, setDoc, deleteDoc, collection, onSnapshot, writeBatch, deleteField } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const SALONE = window.APP.salone;
 const fbApp = initializeApp(window.APP.firebase);
@@ -70,17 +70,22 @@ onAuthStateChanged(auth, async u => {
   unsub.push(onSnapshot(SAL, s => { C = Object.assign(cp(window.APP_SEED), s.exists() ? window.fasceDaDb(s.data()) : {}); $('sNome').textContent = C.nome; if (!sporco) { D = cp(C); render(); } }));
   const vive = ['agenda', 'clienti', 'ritardatari', 'statistiche'], fermo = () => document.activeElement && (document.activeElement.matches('input[type=search],#cQ,#sQ') || ($('vista').contains(document.activeElement) && document.activeElement.matches('input,textarea,select')));
   const ridisegna = () => { if ((vive.includes(vista) || (vista === 'fidelity' && ['giornata', 'clienti'].includes(fTab))) && $('mod').hidden && !fermo()) render(); };
-  /* prenotazioni: in tempo reale solo dagli ultimi 90 giorni in avanti; lo storico più vecchio è salvato su questo dispositivo e si scarica solo la parte nuova */
-  unsub.push(onSnapshot(query(colP, where('data', '>=', taglioP())), s => { PL = s.docs.map(d => d.data()); controllaNovita(PL); unisciP(); ridisegna(); collega(); }));
-  caricaStorico().then(() => { unisciP(); ridisegna(); });
+  /* prenotazioni: in tempo reale solo dagli ultimi 7 giorni in avanti; lo storico più vecchio è salvato su questo dispositivo e si scarica solo la parte nuova.
+     Le modifiche fatte da qui alle prenotazioni più vecchie aggiornano anche la copia salvata (storicoAggiorna); quelle fatte da altri dispositivi si vedono dopo "Ricarica". */
+  taglioAttivo = taglioP(); ridisegnaFn = ridisegna;
+  unsub.push(onSnapshot(query(colP, where('data', '>=', taglioAttivo)), s => { PL = s.docs.map(d => d.data()); controllaNovita(PL); unisciP(); ridisegna(); collega(); }));
+  storicoPronto = caricaStorico().then(() => { unisciP(); ridisegna(); });
   /* clienti, rubrica e punti: salvati su questo dispositivo, da Firebase arrivano solo quelli cambiati */
   cacheSync(colC, 'clienti', d => Object.assign({ uid: d.id }, d.data()), l => { CL = l; ridisegna(); collega(); });
-  unsub.push(onSnapshot(query(colB, where('data', '>=', giorniFa(30))), s => { BK = s.docs.map(d => Object.assign({ id: d.id }, d.data())); if (vista === 'agenda' && $('mod').hidden) render(); }));
+  /* orari occupati (pause, assenze, appuntamenti): in tempo reale solo dagli ultimi 7 giorni in avanti; nei giorni più vecchi l'agenda non mostra pause e assenze */
+  unsub.push(onSnapshot(query(colB, where('data', '>=', giorniFa(GIORNI_BUSY))), s => { BK = s.docs.map(d => Object.assign({ id: d.id }, d.data())); if (vista === 'agenda' && $('mod').hidden) render(); }));
   pulisciBusy();
 
   cacheSync(colR, 'rubrica', d => Object.assign({ id: d.id }, d.data()), l => { RB = l; ridisegna(); });
   cacheSync(colF, 'punti', d => Object.assign({ id: d.id }, d.data()), l => { FM = l.filter(m => !m.annullato); ridisegna(); });
-  unsub.push(onSnapshot(colA, s => { AV = s.docs.map(d => d.data()); if (vista === 'comunicazioni') render(); }, () => {}));
+  /* comunicazioni: in tempo reale solo le ultime 20; quelle senza data di creazione si cercano una volta sola per dispositivo */
+  unsub.push(onSnapshot(query(colA, orderBy('creato', 'desc'), limit(MAX_AVVISI)), s => { AVr = s.docs.map(d => Object.assign({ id: d.id }, d.data())); unisciAV(); if (vista === 'comunicazioni') render(); }, () => {}));
+  avvisiSenzaData().then(() => { unisciAV(); if (vista === 'comunicazioni') render(); });
 });
 $('lIn').onclick = async () => { $('lErr').textContent = ''; try { await signInWithEmailAndPassword(auth, $('lMail').value.trim(), $('lPass').value); } catch (e) { $('lErr').textContent = e.code === 'auth/too-many-requests' ? 'Troppi tentativi, riprova più tardi.' : 'Email o password non corretti.'; } };
 $('lPass').onkeydown = e => { if (e.key === 'Enter') $('lIn').click(); };
@@ -253,11 +258,13 @@ function vAgenda() {
 }
 /* Fasce bloccate e assenze: stanno tra gli orari occupati, così l'app non le propone ai clienti */
 async function bloccaFascia(st, k, m) {
+  if (k < giorniFa(GIORNI_BUSY)) return toast(VECCHIO_BUSY);
   const id = 'k_' + st + '_' + k + '_' + m, c = BK.find(x => x.id === id);
   try { if (c) await deleteDoc(doc(colB, id)); else await setDoc(doc(colB, id), { data: k, ini: m, fine: m + 10, staff: st, tipo: 'blocco' }); }
   catch (e) { toast(e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase.' : 'Non riuscito. Riprova.'); }
 }
 async function presenza(s, ass) {
+  if (giorno < giorniFa(GIORNI_BUSY)) return toast(VECCHIO_BUSY);
   const id = 'a_' + s.id + '_' + giorno;
   if (ass && attive().some(b => b.data === giorno && b.staff === s.id) && !await conferma(s.nome + ' ha appuntamenti in questo giorno', 'Segnandolo assente i clienti non potranno più prenotarlo, ma gli appuntamenti già presi restano: spostali o annullali tu.', 'Segna assente', 'Annulla')) return;
   try { if (ass) await setDoc(doc(colB, id), { data: giorno, ini: 0, fine: 1440, staff: s.id, tipo: 'assenza' }); else await deleteDoc(doc(colB, id)); }
@@ -276,7 +283,8 @@ function dettaglio(b) {
   $('dX').onclick = chiudi;
   $('dAnn').onclick = async () => {
     if (!await conferma('Annullare l’appuntamento?', b.nome + ' – ' + dataLunga(b.data) + ' ' + hm(b.ini), 'Sì, annulla')) return;
-    try { const w = writeBatch(db); w.update(doc(colP, b.id), { stato: 'annullata', annullataIl: Date.now(), annullataDa: 'salone' }); w.delete(doc(colB, b.id)); await w.commit(); toast('Appuntamento annullato'); }
+    if (!PL.some(x => x.id === b.id) && !await aggiornatoDaServer(b)) return;
+    try { const ann = { stato: 'annullata', annullataIl: Date.now(), annullataDa: 'salone' }, w = writeBatch(db); w.update(doc(colP, b.id), ann); w.delete(doc(colB, b.id)); await w.commit(); storicoAggiorna(b.id, x => x && Object.assign(x, ann)); toast('Appuntamento annullato'); }
     catch (e) { toast('Non riuscito. Riprova.'); }
   };
 }
@@ -321,7 +329,7 @@ function nuovo(pre = {}) {
     if (!scelto && telN(tel)) scelto = CL.find(c => telN(c.tel) && telN(c.tel) === telN(tel)) || null;
     const id = nid('m'), tot = sv.reduce((a, s) => a + prezzoNum(s.prezzo), 0);
     const rec = { id, uid: scelto ? scelto.uid : 'manuale', orig: 'salone', nome, cogn: $('nCogn').value.trim(), tel, mail: scelto ? scelto.mail || '' : '', note: $('nNote').value.trim(), data, ini, fine, dur, staff: st.id, staffNome: st.nome, servizi: sv.map(s => ({ id: s.id, nome: s.nome, prezzo: s.prezzo, durata: s.durata })), prezzo: tot + ' €', stato: 'ok', creata: Date.now() };
-    try { const w = writeBatch(db); w.set(doc(colP, id), rec); w.set(doc(colB, id), { data, ini, fine, staff: st.id }); await w.commit(); chiudi(); giorno = data; toast(scelto ? 'Salvato: ' + scelto.nome + ' lo vede nella sua app' : 'Appuntamento salvato'); render(); }
+    try { const w = writeBatch(db); w.set(doc(colP, id), rec); w.set(doc(colB, id), { data, ini, fine, staff: st.id }); await w.commit(); storicoAggiorna(id, () => cp(rec)); chiudi(); giorno = data; toast(scelto ? 'Salvato: ' + scelto.nome + ' lo vede nella sua app' : 'Appuntamento salvato'); render(); }
     catch (e) { $('nErr').textContent = 'Salvataggio non riuscito.'; }
   };
 }
@@ -509,14 +517,14 @@ function grafici(nel) {
   document.addEventListener('pointerover', mostra); document.addEventListener('pointerdown', mostra); addEventListener('scroll', () => { t.hidden = true; }, true); })();
 /* ---------- COMUNICAZIONI: avvisi che i clienti vedono nell'app ---------- */
 function vComunicazioni() {
-  const ora = Date.now(), L = AV.slice().sort((a, b) => b.creato - a.creato);
+  const ora = Date.now(), L = AV.slice().sort((a, b) => (b.creato || 0) - (a.creato || 0));
   const dom = new Date(); dom.setDate(dom.getDate() + 7);
   $('vista').innerHTML = `<div class="card"><h3>Crea comunicazione</h3><p class="hint">I clienti la vedono nell’app, in Profilo → Avvisi, con un pallino finché non la leggono. Sparisce da sola alla scadenza.</p>
     <label>Titolo<input id="cT" maxlength="30" placeholder="Es. Chiusura per ferie"></label><small class="cnt" id="cTn">0 / 30</small>
     <label style="margin-top:8px">Testo<textarea id="cX" maxlength="2000" style="min-height:140px" placeholder="Scrivi il messaggio per i clienti"></textarea></label><small class="cnt" id="cXn">Caratteri: 0/2000</small>
     <div class="grid2" style="margin-top:8px"><label>Data di scadenza<input type="date" id="cD" value="${iso(dom)}"></label><label>Orario di scadenza<input type="time" id="cO" value="23:59"></label></div>
     <p class="err" id="cE"></p><button class="bt pri" id="cInv">Invia a tutti i clienti</button></div>
-   <div class="card"><h3>Comunicazioni inviate</h3>${L.length ? L.map(a => `<div class="li"><div class="t"><b>${esc(a.titolo)}</b><small>${a.scade > ora ? 'Visibile fino al ' + new Date(a.scade).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'Scaduta'} · inviata il ${new Date(a.creato).toLocaleDateString('it-IT')}</small><p style="margin:6px 0 0;white-space:pre-line">${esc(a.testo)}</p></div><button class="bt sm no" data-del="${esc(a.id)}">Elimina</button></div>`).join('') : '<p class="hint" style="margin:0">Nessuna comunicazione.</p>'}</div>`;
+   <div class="card"><h3>Comunicazioni inviate</h3><p class="hint" style="margin-top:0">Qui vedi le ultime ${MAX_AVVISI} inviate.</p>${L.length ? L.map(a => `<div class="li"><div class="t"><b>${esc(a.titolo)}</b><small>${a.scade > ora ? 'Visibile fino al ' + new Date(a.scade).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'Scaduta'} · inviata il ${new Date(a.creato).toLocaleDateString('it-IT')}</small><p style="margin:6px 0 0;white-space:pre-line">${esc(a.testo)}</p></div><button class="bt sm no" data-del="${esc(a.id)}">Elimina</button></div>`).join('') : '<p class="hint" style="margin:0">Nessuna comunicazione.</p>'}</div>`;
   $('cT').oninput = e => { $('cTn').textContent = e.target.value.length + ' / 30'; };
   $('cX').oninput = e => { $('cXn').textContent = 'Caratteri: ' + e.target.value.length + '/2000'; };
   $('cInv').onclick = async () => {
@@ -527,7 +535,7 @@ function vComunicazioni() {
     try { await setDoc(doc(colA, id), { id, titolo, testo, creato: Date.now(), scade }); toast('Comunicazione inviata'); render(); }
     catch (e) { $('cE').textContent = e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase.' : 'Invio non riuscito. Riprova.'; }
   };
-  $('vista').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!await conferma('Eliminare la comunicazione?', 'I clienti non la vedranno più.', 'Elimina')) return; try { await deleteDoc(doc(colA, b.dataset.del)); toast('Eliminata'); } catch (e) { toast('Non riuscito.'); } });
+  $('vista').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!await conferma('Eliminare la comunicazione?', 'I clienti non la vedranno più.', 'Elimina')) return; try { await deleteDoc(doc(colA, b.dataset.del)); avvisoTolto(b.dataset.del); toast('Eliminata'); } catch (e) { toast('Non riuscito.'); } });
 }
 
 /* ---------- SERVIZI ---------- */
@@ -752,12 +760,13 @@ function fRiga(b) {
 }
 async function segnaPresenza(id, val) {
   const b = P.find(x => x.id === id); if (!b) return;
-  const f = fidC(), z = fBozza[id] || {}, w = writeBatch(db), mv = FM.filter(m => m.pren === id), ora = Date.now();
-  if (!val) { w.update(doc(colP, id), { presenza: deleteField(), confermataIl: deleteField() }); mv.forEach(m => w.set(doc(colF, m.id), { annullato: true, punti: 0, agg: Date.now() }, { merge: true })); }
-  else if (val === 'no') { w.update(doc(colP, id), { presenza: 'no', confermataIl: ora }); mv.forEach(m => w.set(doc(colF, m.id), { annullato: true, punti: 0, agg: Date.now() }, { merge: true })); }
+  if (!PL.some(x => x.id === id) && !await aggiornatoDaServer(b)) return;
+  const f = fidC(), z = fBozza[id] || {}, w = writeBatch(db), mv = FM.filter(m => m.pren === id), ora = Date.now(); let modP = null;
+  if (!val) { modP = x => { delete x.presenza; delete x.confermataIl; }; w.update(doc(colP, id), { presenza: deleteField(), confermataIl: deleteField() }); mv.forEach(m => w.set(doc(colF, m.id), { annullato: true, punti: 0, agg: Date.now() }, { merge: true })); }
+  else if (val === 'no') { modP = x => Object.assign(x, { presenza: 'no', confermataIl: ora }); w.update(doc(colP, id), { presenza: 'no', confermataIl: ora }); mv.forEach(m => w.set(doc(colF, m.id), { annullato: true, punti: 0, agg: Date.now() }, { merge: true })); }
   else {
     const raw = z.importo !== undefined ? z.importo : (b.importo !== undefined ? b.importo : prezzoNum(b.prezzo)), imp = Math.max(0, parseFloat(String(raw).replace(',', '.')) || 0);
-    w.update(doc(colP, id), { presenza: 'si', confermataIl: ora, importo: imp });
+    modP = x => Object.assign(x, { presenza: 'si', confermataIl: ora, importo: imp }); w.update(doc(colP, id), { presenza: 'si', confermataIl: ora, importo: imp });
     if (contaApp(b)) {
       const p = window.FID.puntiPer(imp, f), vid = 'v_' + id;
       if (p > 0) w.set(doc(colF, vid), { agg: Date.now(), id: vid, uid: b.uid, data: b.data, ts: ora, tipo: 'visita', punti: p, importo: imp, pren: id, nota: b.servizi.map(x => x.nome).join(', ') });
@@ -769,7 +778,7 @@ async function segnaPresenza(id, val) {
       });
     }
   }
-  try { await w.commit(); delete fBozza[id]; toast(val === 'si' ? 'Presenza confermata' : val === 'no' ? 'Segnato come non venuto' : 'Tornato da confermare'); }
+  try { await w.commit(); storicoAggiorna(id, x => { if (!x) return null; modP(x); return x; }); delete fBozza[id]; toast(val === 'si' ? 'Presenza confermata' : val === 'no' ? 'Segnato come non venuto' : 'Tornato da confermare'); }
   catch (e) { toast(e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase (sezione punti).' : 'Non riuscito (' + (e.code || e.message) + ').'); }
 }
 
@@ -981,7 +990,11 @@ aggTastoAvvisi();
    I dati che crescono sempre restano salvati su questo dispositivo (IndexedDB): da Firebase si scarica solo quello che è cambiato. */
 let galOn = false;
 const giorniFa = n => iso(new Date(Date.now() - n * 864e5));
-const taglioP = () => giorniFa(90);
+const GIORNI_P = 7, GIORNI_BUSY = 7, MAX_AVVISI = 20;
+const VECCHIO_BUSY = 'Pause e assenze si gestiscono solo dagli ultimi ' + GIORNI_BUSY + ' giorni in avanti.';
+const taglioP = () => giorniFa(GIORNI_P);
+let taglioAttivo = '', storicoPronto = Promise.resolve(), ridisegnaFn = () => {}, AVr = [], AVs = [];
+const unisciAV = () => { const ids = new Set(AVr.map(a => a.id)); AV = AVr.concat(AVs.filter(a => !ids.has(a.id))); };
 const unisciP = () => { const ids = new Set(PL.map(b => b.id)); P = PS.filter(b => !ids.has(b.id)).concat(PL); };
 const idb = (() => { let p = null; const apri = () => p || (p = new Promise((ok, ko) => { const r = indexedDB.open('gestione-' + SALONE, 1); r.onupgradeneeded = () => r.result.createObjectStore('c'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }));
   const op = (m, ...a) => apri().then(d => new Promise((ok, ko) => { const t = d.transaction('c', m === 'get' ? 'readonly' : 'readwrite'), r = t.objectStore('c')[m](...a); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); }));
@@ -1004,15 +1017,52 @@ async function cacheSync(col, nome, leggi, aggiorna) {
   }, () => {});
   unsub.push(() => { if (stop) stop(); });
 }
-/* storico delle prenotazioni più vecchie di 90 giorni: salvato sul dispositivo, si scarica solo il tratto nuovo */
+/* storico delle prenotazioni più vecchie di 7 giorni: salvato sul dispositivo, si scarica solo il tratto nuovo
+   (un dispositivo che aveva lo storico fino a 90 giorni fa scarica una volta sola il tratto uscito dal tempo reale) */
 async function caricaStorico(forza) {
-  const k = chiaveC('storicoP'), t = taglioP(); let c = forza ? null : await idb.get(k);
+  const k = chiaveC('storicoP'), t = taglioAttivo || taglioP(); let c = forza ? null : await idb.get(k);
   try {
     if (!c) { const s = await getDocs(query(colP, where('data', '<', t))); c = { fino: t, docs: s.docs.map(d => d.data()) }; }
     else if (c.fino < t) { const s = await getDocs(query(colP, where('data', '>=', c.fino), where('data', '<', t))); const ids = new Set(s.docs.map(d => d.id)); c = { fino: t, docs: c.docs.filter(b => !ids.has(b.id)).concat(s.docs.map(d => d.data())) }; }
     idb.set(k, c);
   } catch (e) { if (!c) return; }
   PS = c.docs;
+}
+/* modifica fatta da questo dispositivo a una prenotazione fuori dal tempo reale: si aggiorna anche la copia salvata,
+   così resta giusta anche quando si riapre il gestionale (i punti Fidelity hanno codici fissi: niente doppioni) */
+async function storicoAggiorna(id, cambia) {
+  await storicoPronto;
+  if (PL.some(b => b.id === id)) return; /* è in tempo reale: ci pensa Firebase */
+  const k = chiaveC('storicoP'), c = await idb.get(k), vecchio = PS.find(b => b.id === id) || (c && c.docs.find(b => b.id === id));
+  const nuovo = cambia(vecchio ? cp(vecchio) : null); if (!nuovo) return;
+  if (taglioAttivo && nuovo.data >= taglioAttivo) return;
+  PS = PS.filter(b => b.id !== id).concat([nuovo]);
+  if (c) { c.docs = c.docs.filter(b => b.id !== id).concat([nuovo]); await idb.set(k, c); }
+  unisciP(); ridisegnaFn();
+}
+/* prenotazione fuori dal tempo reale: prima di modificarla si legge la versione sul server (1 lettura).
+   Se un altro dispositivo l'ha cambiata (es. annullata o già confermata), si aggiorna la copia e non si scrive niente:
+   così una schermata vecchia non riporta in vita un annullo o dati superati. */
+async function aggiornatoDaServer(b) {
+  let s;
+  try { s = await getDocFromServer(doc(colP, b.id)); }
+  catch (e) { toast('Senza connessione non si possono modificare gli appuntamenti più vecchi di ' + GIORNI_P + ' giorni.'); return false; }
+  if (!s.exists()) { toast('Questo appuntamento non esiste più.'); return false; }
+  const d = s.data();
+  if (['stato', 'presenza', 'importo', 'confermataIl', 'data', 'ini', 'staff'].every(k => JSON.stringify(d[k]) === JSON.stringify(b[k]))) return true;
+  await storicoAggiorna(b.id, () => d);
+  toast('Questo appuntamento era stato cambiato da un altro dispositivo: ora vedi i dati aggiornati. Se serve, ripeti l’operazione.');
+  return false;
+}
+/* comunicazioni senza data di creazione (non rientrano tra le ultime 20): cercate una volta sola, poi salvate qui */
+async function avvisiSenzaData() {
+  const k = chiaveC('avvisiSenzaData'); let c = await idb.get(k);
+  if (!c) { try { const s = await getDocs(colA); c = { docs: s.docs.map(d => Object.assign({ id: d.id }, d.data())).filter(a => !('creato' in a)) }; idb.set(k, c); } catch (e) { return; } }
+  AVs = c.docs;
+}
+function avvisoTolto(id) {
+  AVs = AVs.filter(a => a.id !== id); unisciAV();
+  const k = chiaveC('avvisiSenzaData'); idb.get(k).then(c => { if (c) { c.docs = c.docs.filter(a => a.id !== id); idb.set(k, c); } });
 }
 /* gli orari occupati passati non servono più: una volta al giorno si cancellano quelli più vecchi di 30 giorni */
 async function pulisciBusy() {
