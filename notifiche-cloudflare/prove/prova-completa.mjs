@@ -55,15 +55,19 @@ const notifiche = { attive: false, promemoria: [{ id: 'r24', attivo: true, prima
   comunicazioni: true, punti: { attivo: true, testo: 'Hai ricevuto {{punti}} punti! Ora ne hai {{saldo}}.' }, inattivi: { attivo: true, giorni: 45, testo: 'Ciao {{nome}}, ci manchi!' }, silenzio: { da: '21:00', a: '08:00' } };
 const salone = { nome: 'Salone Prova', notifiche, cover: 'FOTOFINTA' + 'x'.repeat(50000) };
 const dopoAcceso = inizio + 10 * 60000, cli = [];
-for (let i = 0; i < 320; i++) cli.push([`${SAL}/clienti/c${i}`, { nome: 'Nome' + i, notifiche: true, foto: 'FOTOFINTA' + 'x'.repeat(3000), dispositivi: [{ token: 't' + i, os: 'android', agg: dopoAcceso }] }]);
+for (let i = 0; i < 320; i++) cli.push([`${SAL}/clienti/c${i}`, { nome: 'Nome' + i, notifiche: true, notVer: 2, promo: i >= 20 && i < 120, foto: 'FOTOFINTA' + 'x'.repeat(3000), dispositivi: [{ token: 't' + i, os: 'android', agg: dopoAcceso }] }]);
 cli[3][1].dispositivi[0].agg = vecchia;                                             /* registrato prima dell'accensione */
 cli[4][1].dispositivi.push({ token: 'scaduto4', os: 'ios', agg: dopoAcceso });      /* un telefono non più valido */
 cli[5][1].notifiche = false;
+delete cli[16][1].notVer; delete cli[16][1].promo;                                     /* app non ancora aggiornata */
+cli[17][1].dispositivi[0].agg = inizio + 7 * 60000;                                  /* registrato tra il clic e quando Cloudflare se ne accorge */
+cli[25][1].promo = false;                                                            /* assente che non vuole promozioni */
+cli[30][1].notifiche = false;                                                        /* promozioni sì ma notifiche spente */
 for (let i = 0; i < 30; i++) cli.push([`${SAL}/clienti/n${i}`, { nome: 'No' + i, notifiche: false, foto: 'FOTOFINTA' }]);
 const pren = (id, uid, data, ini, x) => [`${SAL}/prenotazioni/${id}`, { id, uid, data, ini, fine: ini + 30, stato: 'ok', nome: uid.replace('c', 'Nome'), staffNome: 'Simone', servizi: [{ nome: 'Taglio', prezzo: 20 }, { nome: 'Piega' }], creata: vecchia, ...x }];
 const base = [pren('A', 'c1', D1, 600), pren('B', 'c2', G, 660), pren('C', 'c6', G, 670, { stato: 'annullata' }), pren('D', 'manuale', G, 675), pren('E', 'c3', G, 665), pren('F', 'c4', G, 690), pren('N', 'c5', G, 690),
   pren('H', 'c7', D1, 540, { creata: I(G, 620) }), pren('M', 'c8', D1, 720), pren('P', 'c9', G, 780),
-  pren('V1', 'c20', '2026-10-27', 600), pren('V2', 'c21', '2026-10-27', 600), pren('V3', 'c22', '2026-10-27', 600), pren('V4', 'c21', '2026-11-20', 600), pren('V5', 'c22', '2026-12-20', 600), pren('V6', 'c23', '2026-10-27', 630, { presenza: 'no' }), pren('V7', 'c24', '2026-10-26', 600)];
+  pren('V1', 'c20', '2026-10-27', 600), pren('V2', 'c21', '2026-10-27', 600), pren('V3', 'c22', '2026-10-27', 600), pren('V4', 'c21', '2026-11-20', 600), pren('V5', 'c22', '2026-12-20', 600), pren('V6', 'c23', '2026-10-27', 630, { presenza: 'no' }), pren('V7', 'c24', '2026-10-26', 600), pren('V8', 'c25', '2026-10-26', 600), pren('Q', 'c16', G, 700), pren('T', 'c17', G, 705)];
 await scrivi([[SAL, salone], ...cli, ...base, [`${SAL}/avvisi/vecchia`, { id: 'vecchia', titolo: 'Vecchia', testo: 'x', creato: vecchia, scade: inizio + 9e9 }], [`${SAL}/punti/pv`, { id: 'pv', uid: 'c10', punti: 30, data: '2026-11-01', ts: 1, agg: vecchia }]]);
 
 /* 1. interruttore spento: non parte niente */
@@ -89,11 +93,13 @@ await vai(I(G, 656), I(G, 719));
 await scrivi([[`${SAL}/prenotazioni/A`, { data: '2026-12-12', ini: 615 }, true]]);
 /* 4. comunicazione alle 12:00 a 319 clienti, con un promemoria nel mezzo e due giri insieme */
 guasti = { t100: 1, t101: 2 };
-await scrivi([[`${SAL}/avvisi/n1`, { id: 'n1', titolo: 'Novità', testo: 'Nuovo servizio', creato: I(G, 720), scade: I(G, 2880) }]]);
+await scrivi([[`${SAL}/avvisi/n1`, { id: 'n1', tipo: 'avviso', titolo: 'Novità', testo: 'Nuovo servizio', creato: I(G, 720), scade: I(G, 2880) }]]);
 await giro(I(G, 721)); await Promise.all([giro(I(G, 722)), giro(I(G, 722))]);
 await vai(I(G, 723), I(G, 760));
 const n1 = inviati.filter(x => x.titolo === 'Novità');
-ctl('comunicazione a tutti i 319 con notifiche attive, una volta sola', n1.length === 319 && new Set(n1.map(x => x.t)).size === 319, n1.length);
+ctl('avviso a tutti i 317 che lo vogliono, una volta sola', n1.length === 317 && !n1.some(x => ['t16', 't5', 't30'].includes(x.t)) && new Set(n1.map(x => x.t)).size === 317, n1.length);
+ctl('app non aggiornata: riceve il promemoria ma non gli avvisi', di('t16', x => /Alle 11:40/.test(x.corpo)).length === 1 && di('t16').length === 1, di('t16'));
+ctl('telefono registrato appena dopo il clic sull’interruttore: promemoria sì', di('t17', x => /Alle 11:45/.test(x.corpo)).length === 1, di('t17'));
 ctl('anche ai telefoni registrati prima e dopo un guasto di Firebase', ['t3', 't100', 't101'].every(t => n1.some(x => x.t === t)));
 const prim = Math.min(...n1.map(x => x.ora)), ult = Math.max(...n1.filter(x => !['t100', 't101'].includes(x.t)).map(x => x.ora));
 console.log('    primo telefono dopo', (prim - I(G, 720)) / 60000, 'min, ultimo dopo', (ult - I(G, 720)) / 60000, 'min');
@@ -105,13 +111,19 @@ ctl('punti con saldo', di('t10', x => /punti/.test(x.corpo)).length === 1 && di(
 ctl('punti annullati o premi ritirati: niente', !di('t12', x => /punti/.test(x.corpo)).length && !di('t13', x => /punti/.test(x.corpo)).length);
 await scrivi([[`${SAL}/punti/p1`, { agg: I(G, 780) }, true]]); await vai(I(G, 780), I(G, 800));
 ctl('punti modificati: nessun secondo avviso', di('t10', x => /punti/.test(x.corpo)).length === 1);
+/* 5b. promozione: solo chi ha detto sì; senza tipo (gestionale vecchio) trattata come promozione */
+await scrivi([[`${SAL}/avvisi/o1`, { id: 'o1', tipo: 'promo', titolo: 'Sconto', testo: 'x', creato: I(G, 801), scade: I(G, 5000) }], [`${SAL}/avvisi/o2`, { id: 'o2', titolo: 'SenzaTipo', testo: 'x', creato: I(G, 801), scade: I(G, 5000) }]]);
+await vai(I(G, 801), I(G, 820));
+const pr = inviati.filter(x => x.titolo === 'Sconto'), st = inviati.filter(x => x.titolo === 'SenzaTipo');
+ctl('promozione solo ai 98 che l’hanno accettata', pr.length === 98 && pr.every(x => { const i = +x.t.slice(1); return i >= 20 && i < 120 && i !== 25 && i !== 30; }), pr.length);
+ctl('comunicazione senza tipo: come promozione', st.length === 98, st.length);
 /* 6. silenzio dalle 21: una resta, una viene cancellata prima delle 8 */
-await vai(I(G, 801), I(G, 1319)); const prima22 = inviati.length;
-await scrivi([[`${SAL}/avvisi/n2`, { id: 'n2', titolo: 'Notte', testo: 'x', creato: I(G, 1320), scade: I(G, 5000) }], [`${SAL}/avvisi/n3`, { id: 'n3', titolo: 'Cancellata', testo: 'x', creato: I(G, 1320), scade: I(G, 5000) }]]);
+await vai(I(G, 821), I(G, 1319)); const prima22 = inviati.length;
+await scrivi([[`${SAL}/avvisi/n2`, { id: 'n2', tipo: 'avviso', titolo: 'Notte', testo: 'x', creato: I(G, 1320), scade: I(G, 5000) }], [`${SAL}/avvisi/n3`, { id: 'n3', tipo: 'avviso', titolo: 'Cancellata', testo: 'x', creato: I(G, 1320), scade: I(G, 5000) }]]);
 await vai(I(G, 1320), I(G, 1439)); await togli(`${SAL}/avvisi/n3`); await vai(I(D1, 0), I(D1, 479));
 ctl('nel silenzio non parte nessuna comunicazione', !inviati.some(x => x.titolo === 'Notte'));
 await vai(I(D1, 480), I(D1, 500));
-ctl('alle 8 parte a tutti; quella cancellata no', inviati.filter(x => x.titolo === 'Notte').length === 319 && !inviati.some(x => x.titolo === 'Cancellata') && inviati.find(x => x.titolo === 'Notte').ora >= I(D1, 480), inviati.filter(x => x.titolo === 'Notte').length);
+ctl('alle 8 parte a tutti; quella cancellata no', inviati.filter(x => x.titolo === 'Notte').length === 317 && !inviati.some(x => x.titolo === 'Cancellata') && inviati.find(x => x.titolo === 'Notte').ora >= I(D1, 480), inviati.filter(x => x.titolo === 'Notte').length);
 ctl('prenotazione fatta dopo: niente "24 ore", sì "1 ora"', di('t7', x => /Nome7/.test(x.corpo)).length === 0 && di('t7', x => /09:00/.test(x.corpo)).length === 1, di('t7'));
 await vai(I(D1, 501), I(D1, 620));
 ctl('appuntamento spostato: nuovo promemoria per la data nuova, niente per la vecchia', di('t1', x => /domani alle 10:15/.test(x.corpo)).length === 1 && !di('t1', x => /Alle 10:00/.test(x.corpo)).length, di('t1'));
@@ -120,7 +132,7 @@ const c1 = await conti();
 await scrivi([pren('Z', 'c14', D1, 720)]); await vai(I(D1, 680), I(D1, 690));
 ctl('dopo una pausa recupera i promemoria ancora utili', di('t14', x => /Alle 12:00/.test(x.corpo)).length === 1, di('t14'));
 /* 8. spento: coda svuotata */
-await scrivi([[`${SAL}/avvisi/n4`, { id: 'n4', titolo: 'Interrotta', testo: 'x', creato: I(D1, 691), scade: I(D1, 5000) }]]); await vai(I(D1, 691), I(D1, 697));
+await scrivi([[`${SAL}/avvisi/n4`, { id: 'n4', tipo: 'avviso', titolo: 'Interrotta', testo: 'x', creato: I(D1, 691), scade: I(D1, 5000) }]]); await vai(I(D1, 691), I(D1, 697));
 await scrivi([[SAL, { notifiche: { ...notifiche, attive: false } }, true]]); await vai(I(D1, 698), I(D1, 705)); const q1 = inviati.length; await vai(I(D1, 706), I(D1, 730));
 ctl('spento di nuovo: entro 5 minuti si ferma tutto e la coda è vuota', inviati.length === q1 && (await DB.prepare('SELECT count(*) n FROM coda').first('n')) === 0);
 ctl('nessun doppione in tutta la prova', new Set(inviati.map(x => x.t + x.tag)).size === inviati.length, inviati.length - new Set(inviati.map(x => x.t + x.tag)).size);

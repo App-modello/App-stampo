@@ -82,6 +82,7 @@ Ai sensi degli articoli 13 e 14 del Regolamento (UE) 2016/679 ("GDPR") e del D.L
 - Se accedi con Google: nome, email e immagine del profilo che Google ci comunica con il tuo consenso.
 - Dati delle prenotazioni: servizi scelti, operatore, data, ora, durata, prezzo indicativo, eventuali note che scrivi e lo stato della prenotazione (confermata o annullata).
 - Data e ora in cui hai accettato i Termini e questa Informativa.
+- Se attivi le notifiche: il codice del tuo telefono necessario a consegnarle e la tua scelta su promozioni e offerte, con data e ora.
 - Dati tecnici strettamente necessari al funzionamento (identificativo dell'account, dati di accesso, indirizzo IP nei registri di sicurezza dei fornitori).
 Non trattiamo dati sanitari o altre categorie particolari di dati. Ti chiediamo di non inserirli nelle note.
 
@@ -90,7 +91,9 @@ a) Creare e gestire il tuo account e le tue prenotazioni, mostrarti gli orari di
 b) Adempiere agli obblighi di legge, ad esempio fiscali e contabili. Base giuridica: obbligo legale (art. 6.1.c GDPR).
 c) Garantire la sicurezza dell'app, prevenire abusi e tutelare i diritti del Titolare. Base giuridica: legittimo interesse (art. 6.1.f GDPR).
 d) Conservare la prova dell'accettazione dei Termini e dell'Informativa. Base giuridica: legittimo interesse e obbligo di responsabilizzazione (art. 5.2 GDPR).
-I tuoi dati non sono usati per pubblicità, non sono venduti e non sono oggetto di profilazione o di decisioni automatizzate.
+e) Inviarti, se attivi le notifiche, promemoria degli appuntamenti, avvisi del Salone (per esempio chiusure e cambi di orario) e avvisi sui punti della Fidelity Card. Base giuridica: esecuzione del servizio richiesto (art. 6.1.b GDPR) e, per accedere alle notifiche del telefono, la tua autorizzazione.
+f) Inviarti, solo se lo accetti con una scelta separata e facoltativa, notifiche con promozioni, offerte e inviti a tornare se non prenoti da tempo (in questo caso si usa solo la data dell'ultimo appuntamento). Base giuridica: consenso (art. 6.1.a GDPR e art. 130 D.Lgs. 196/2003), che puoi ritirare in qualsiasi momento dal Profilo, senza conseguenze sulle prenotazioni.
+I tuoi dati non sono usati per pubblicità di terzi, non sono venduti e non sono oggetto di decisioni automatizzate che producono effetti su di te.
 
 ## 4. Conferimento dei dati
 Nome, cognome, email e telefono sono necessari per prenotare: senza non è possibile fornire il servizio. La foto del profilo e le note sono facoltative.
@@ -98,7 +101,8 @@ Nome, cognome, email e telefono sono necessari per prenotare: senza non è possi
 ## 5. Come trattiamo i dati e chi li riceve
 I dati sono trattati con strumenti elettronici e misure di sicurezza adeguate. Possono accedervi il Titolare e il personale del Salone autorizzato. Il Salone usa i dati solo per gestire i tuoi appuntamenti, la Fidelity Card e gli avvisi.
 Per far funzionare l'app ci serviamo di fornitori che agiscono come responsabili del trattamento:
-- Google Ireland Limited (Google Firebase): autenticazione e archiviazione dei dati. Il database si trova in data center dell'Unione Europea; i dati di accesso degli utenti (Firebase Authentication) sono trattati da Google negli Stati Uniti, nel rispetto del capo V del GDPR.
+- Google Ireland Limited (Google Firebase): autenticazione, archiviazione dei dati e consegna delle notifiche. Il database si trova in data center dell'Unione Europea; i dati di accesso degli utenti (Firebase Authentication) sono trattati da Google negli Stati Uniti, nel rispetto del capo V del GDPR.
+- Cloudflare, Inc.: preparazione e invio delle notifiche, se le attivi. Conserva il testo del messaggio e il codice del telefono solo fino all'invio, e un elenco tecnico dei messaggi già inviati per 130 giorni.
 - GitHub, Inc.: pubblicazione del sito e dei file dell'app, con registri tecnici di accesso.
 Alcuni fornitori potrebbero trattare dati anche fuori dall'Unione Europea. In questo caso il trasferimento avviene nel rispetto del GDPR, sulla base del Data Privacy Framework UE-USA o delle Clausole Contrattuali Standard approvate dalla Commissione Europea.
 I dati non sono diffusi. Possono essere comunicati alle autorità solo se richiesto dalla legge.
@@ -121,7 +125,7 @@ Il servizio è riservato a chi ha compiuto 14 anni. Per i minori di 14 anni la p
 L'app e il sito non usano cookie di profilazione né strumenti pubblicitari. Usano solo la memoria del dispositivo per ragioni tecniche: mantenere l'accesso, ricordare le tue preferenze e far funzionare l'app anche senza connessione. Per questi strumenti tecnici non è richiesto il consenso.
 
 ## 10. Notifiche
-Se le autorizzi, l'app ti invia promemoria sugli appuntamenti. Puoi disattivarle in qualsiasi momento dalle impostazioni del telefono.
+Se le attivi, ricevi promemoria degli appuntamenti, avvisi del Salone e avvisi sui punti della Fidelity Card. Le promozioni e le offerte arrivano solo se le accetti con una scelta a parte. Puoi disattivare le une e le altre in qualsiasi momento dal Profilo dell'app; tutte le notifiche anche dalle impostazioni del telefono.
 
 ## 11. Modifiche
 Questa Informativa può essere aggiornata. La versione in vigore è sempre disponibile nell'app, nella sezione Profilo.`;
@@ -264,7 +268,7 @@ window.FID = (() => {
   return { puntiPer, saldo, usiMese, html, euro, piuMesi };
 })();
 
-/* ---------- NOTIFICHE PUSH: cosa e quando inviare (dashboard → Notifiche push). Le invia il server (Cloud Functions). ---------- */
+/* ---------- NOTIFICHE PUSH: cosa e quando inviare (dashboard → Notifiche push). Le invia il server (Cloudflare). ---------- */
 window.APP_SEED.notifiche = {
   /* interruttore generale: acceso dal gestionale solo quando il programma delle notifiche è installato */
   attive: false,

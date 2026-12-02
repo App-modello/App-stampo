@@ -5,10 +5,12 @@ Gira su Cloudflare Workers (piano gratuito) ogni minuto, legge Firebase e fa con
 
 ## Cosa invia (lo decide il titolare nel gestionale → Notifiche push)
 - **Promemoria** prima degli appuntamenti, sempre all'orario giusto (anche nel silenzio, come scritto nel gestionale), con al massimo 2-3 minuti di ritardo. L'appuntamento si legge in quel momento: se è stato spostato o annullato vale la situazione vera.
-- **Comunicazioni** del salone: cercate ogni 5 minuti, circa 28 telefoni al minuto.
+- **Comunicazioni** del salone: cercate ogni 5 minuti, circa 28 telefoni al minuto. Il titolare sceglie **Avviso** (chiusure, orari: va a chi ha `notifiche` e `notVer` 2) o **Promozione** (solo a chi ha anche `promo` vero).
 - **Punti Fidelity** ricevuti, con il saldo.
-- **Clienti assenti**: alle 10, a chi manca esattamente da N giorni e non ha appuntamenti in programma.
+- **Clienti assenti**: alle 10, a chi manca esattamente da N giorni, non ha appuntamenti in programma e ha accettato le promozioni.
 - **Orario di silenzio** per comunicazioni, punti e assenti. Una comunicazione tolta durante il silenzio non parte.
+
+`notVer` e `promo` li scrive l'app nuova (`clienti/<uid>`, con data `promoIl`). Chi non ha ancora aggiornato l'app riceve solo i promemoria.
 
 Interruttore "Invio notifiche attivo" spento = non parte niente (1 lettura ogni 5 minuti). Spegnendolo, entro 5 minuti si ferma tutto.
 **Accenderlo solo a programma installato e provato:** quando il cliente apre l'app, i promemoria gratuiti del telefono si spengono.
@@ -42,4 +44,4 @@ Nuovo salone: una voce in `SALONI` e un segreto con la sua chiave. Un solo progr
 Su iPhone serve anche la chiave APNs nel progetto Firebase.
 
 ## Dati personali
-Su Cloudflare restano: codice del cliente (uid) con la data dell'ultima visita, l'elenco dei messaggi già fatti (codici) e, solo finché non partono, testo e codice del telefono. Niente telefoni, email o foto. Database con giurisdizione UE. Cloudflare va indicata nell'informativa.
+Su Cloudflare restano: l'elenco dei messaggi già fatti (codici, anche con il codice del cliente, per 130 giorni) e, solo finché non partono, testo e codice del telefono. Niente telefoni, email o foto. Database con giurisdizione UE. Cloudflare va indicata nell'informativa.

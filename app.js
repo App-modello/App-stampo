@@ -101,7 +101,7 @@ const nonLetti = () => avAttivi().filter(a => a.creato > letti()).length;
 function aggAvvisi() { const n = nonLetti(); $('nAvv').textContent = n || ''; $('pAvvN').textContent = n || ''; }
 function renderAvvisi() {
   const l = avAttivi();
-  $('aList').innerHTML = l.length ? l.map(a => `<div class="row avv${a.creato > letti() ? ' nuovo' : ''}"><b>${esc(a.titolo)}</b><small>${new Date(a.creato).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}</small><p>${esc(a.testo)}</p></div>`).join('') : '<p class="vuoto">Nessun avviso dal salone.</p>';
+  $('aList').innerHTML = l.length ? l.map(a => `<div class="row avv${a.creato > letti() ? ' nuovo' : ''}"><b>${esc(a.titolo)}</b><small>${new Date(a.creato).toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })}${a.tipo === 'promo' ? ' · Promozione' : ''}</small><p>${esc(a.testo)}</p></div>`).join('') : '<p class="vuoto">Nessun avviso dal salone.</p>';
   try { localStorage.setItem('radiciAvvisiLetti', String(Date.now())); } catch (e) {}
   aggAvvisi();
 }
@@ -426,7 +426,7 @@ $('eNo').onclick = () => { $('prof').hidden = true; };
 $('eOk').onclick = async () => {
   const d = { nome: $('eNome').value.trim(), cogn: $('eCogn').value.trim(), tel: $('eTel').value.trim(), mail: utente.email || '' };
   if (!d.nome || !d.cogn) { $('eErr').textContent = 'Inserisci nome e cognome.'; return; }
-  try { await setDoc(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, d), { merge: true }); PROF = d; $('prof').hidden = true; renderProfilo(); toast('Dati salvati'); }
+  try { await setDoc(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, d), { merge: true }); PROF = Object.assign(PROF || {}, d); $('prof').hidden = true; renderProfilo(); toast('Dati salvati'); }
   catch (x) { $('eErr').textContent = 'Salvataggio non riuscito. Riprova.'; }
 };
 $('pIn').onclick = () => apriLogin();
@@ -479,7 +479,7 @@ onAuthStateChanged(auth, async u => {
     $('login').hidden = true;
     try { const d = await getDoc(doc(db, 'saloni', SALONE, 'clienti', u.uid)); if (d.exists()) PROF = d.data(); } catch (e) {}
     if (!PROF && u.displayName) { const p = u.displayName.split(' '); PROF = { nome: p[0], cogn: p.slice(1).join(' '), tel: '' }; }
-    setTimeout(() => { if (PUSH && PROF && PROF.notifiche) attivaPush(false); }, 1500);
+    setTimeout(() => { if (PUSH && PROF && PROF.notifiche) attivaPush(false).then(novitaNotifiche); }, 1500);
     unsubFid = onSnapshot(query(colF, where('uid', '==', u.uid)), s => { FMIE = s.docs.map(d => d.data()).filter(m => !m.annullato); fidOk = true; if (PAG === 'pf') renderFid(); }, () => { fidOk = true; if (PAG === 'pf') renderFid(); });
     unsubMie = onSnapshot(query(colP, where('uid', '==', u.uid)), s => { MIE = s.docs.map(d => d.data()); mieOk = true; sincLocali(); if (PAG === 'pm' || PAG === 'ph') mostraP(PAG); }, () => { mieOk = true; });
   } else if (PAG === 'pm') { STORIA = ['ph']; }
@@ -540,7 +540,7 @@ mostraP('ph');
 if (!APP && 'serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 
 /* ---------- notifiche push (app Android e iPhone): promemoria degli appuntamenti e messaggi del salone.
-   Le invia il server (Firebase Cloud Functions) secondo quanto deciso nella dashboard → Notifiche push.
+   Le invia il server (programma Cloudflare, notifiche-cloudflare/) secondo quanto deciso nella dashboard → Notifiche push.
    Qui l'app chiede il permesso, registra il telefono del cliente e apre la pagina giusta quando si tocca la notifica. ---------- */
 var PLUG = APP && window.Capacitor.Plugins ? window.Capacitor.Plugins.FirebaseMessaging || null : null;
 var PUSH = null, pushPronto = false;
@@ -555,7 +555,7 @@ window.aggiornaPush = function () {
   PUSH = on ? PLUG : null;
   if (PUSH && !pushPronto) { pushPronto = true; preparaPush(); }
   aggNotifiche();
-  if (PUSH && utente && PROF && PROF.notifiche) attivaPush(false);
+  if (PUSH && utente && PROF && PROF.notifiche) attivaPush(false).then(novitaNotifiche);
 };
 var pushToken = '';
 async function salvaDispositivo(t) {
@@ -564,7 +564,7 @@ async function salvaDispositivo(t) {
   try { await setDoc(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, { dispositivi: l, notifiche: true }), { merge: true }); PROF = Object.assign(PROF || {}, { dispositivi: l, notifiche: true }); } catch (e) {}
 }
 async function togliDispositivo(spegni) {
-  if (!PUSH || !utente || !pushToken) return;
+  if (!PUSH || !utente || (!pushToken && !spegni)) return;
   const l = ((PROF && PROF.dispositivi) || []).filter(d => d.token !== pushToken), d = { dispositivi: l }; if (spegni) d.notifiche = false;
   try { await setDoc(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, d), { merge: true }); PROF = Object.assign(PROF || {}, d); } catch (e) {}
 }
@@ -579,22 +579,52 @@ async function attivaPush(chiedi) {
   } catch (e) { return 'errore'; }
 }
 function aggNotifiche() {
-  const b = $('pNot'); if (!b) return; b.hidden = !(PUSH || locAttive()) || !utente; if (b.hidden) return;
-  $('pNotT').textContent = 'Notifiche: ' + (PROF && PROF.notifiche ? 'attive' : 'disattivate');
+  const b = $('pNot'); if (!b) return; b.hidden = !(PUSH || locAttive()) || !utente;
+  const on = !!(PROF && PROF.notifiche), bp = $('pPromo');
+  if (bp) { bp.hidden = !PUSH || !utente || !on; $('pPromoT').textContent = 'Promozioni e offerte: ' + (PROF && PROF.promo === true ? 'attive' : 'disattivate'); }
+  if (b.hidden) return;
+  $('pNotT').textContent = PUSH ? 'Promemoria e avvisi: ' + (on ? 'attivi' : 'disattivati') : 'Notifiche: ' + (on ? 'attive' : 'disattivate');
 }
+/* ---------- due scelte separate: "promemoria e avvisi" (notifiche) e "promozioni e offerte" (promo, facoltativa, spenta finché non la accetta) ----------
+   notVer 2 = il cliente ha letto che le notifiche comprendono anche gli avvisi del salone; promoIl = quando ha scelto sulle promozioni */
+async function salvaPromo(v) {
+  if (!utente) return false;
+  const d = { promo: v === true, promoIl: Date.now(), notVer: 2 };
+  try { await setDoc(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, d), { merge: true }); PROF = Object.assign(PROF || {}, d); return true; } catch (e) { return false; }
+}
+async function chiediPromo() {
+  if (!PUSH || !utente) return;
+  const ok = await dialogo('Promozioni e offerte', 'Vuoi ricevere anche notifiche con promozioni, sconti e inviti a tornare da ' + C.nome + '? È facoltativo: puoi cambiare idea quando vuoi dal Profilo.', 'Sì, voglio riceverle', 'No, grazie');
+  if (!await salvaPromo(ok) && ok) avvisa('Non è stato possibile salvare la scelta. Riprova dal Profilo.');
+  aggNotifiche();
+}
+/* chi aveva già attivato i promemoria: una volta sola, dalla pagina iniziale e senza altre finestre aperte */
+let novitaVista = false;
+async function novitaNotifiche() {
+  if (novitaVista || !PUSH || !utente || !PROF || PROF.notifiche !== true || PROF.notVer >= 2) return;
+  if (PAG !== 'ph' || ['dlg', 'calq', 'prof', 'login'].some(id => $(id) && !$(id).hidden)) return;
+  novitaVista = true;
+  if (!await dialogo('Novità nelle notifiche', 'Oltre ai promemoria, ora ti avvisiamo anche di chiusure, cambi di orario, informazioni di ' + C.nome + ' e punti della Fidelity Card. Puoi disattivarle quando vuoi dal Profilo.', 'Va bene', 'Disattiva le notifiche')) { await togliDispositivo(true); aggNotifiche(); toast('Notifiche disattivate'); return; }
+  await chiediPromo();
+}
+if ($('pPromo')) $('pPromo').onclick = async () => {
+  if (PROF && PROF.promo === true) { if (await salvaPromo(false)) toast('Promozioni disattivate'); else avvisa('Non riuscito. Riprova.'); aggNotifiche(); }
+  else await chiediPromo();
+};
 if ($('pNot')) $('pNot').onclick = async () => {
   if (locAttive()) return commutaLocali();
   if (PROF && PROF.notifiche) { await togliDispositivo(true); aggNotifiche(); toast('Notifiche disattivate'); return; }
   const r = await attivaPush(true); aggNotifiche();
-  if (r === 'si') toast('Notifiche attive');
+  if (r === 'si') { await chiediPromo(); toast('Notifiche attive'); }
   else if (r === 'negato') avvisa('Le notifiche sono bloccate nelle impostazioni del telefono. Per attivarle: ' + (PIATTAFORMA === 'ios' ? 'Impostazioni → Notifiche → ' + C.nome : 'Impostazioni → App → ' + C.nome + ' → Notifiche') + '.');
   else if (r === 'errore') avvisa('Non è stato possibile attivare le notifiche. Riprova più tardi.');
 };
 /* dopo la prima prenotazione: chiedo una volta sola se vuole i promemoria */
 async function proponiNotifiche() {
   if (!(PUSH || locAttive()) || !utente || (PROF && PROF.notifiche !== undefined)) return;
-  const ok = await dialogo('Vuoi un promemoria?', 'Ti avvisiamo con una notifica prima dell’appuntamento. Puoi cambiare idea quando vuoi dal Profilo.', 'Sì, avvisami', 'No, grazie');
-  if (ok) { const r = PUSH ? await attivaPush(true) : await permessoLocali(true); if (r === 'si' && !PUSH) await salvaPref(true); if (r === 'si') toast('Perfetto, ti avviseremo'); aggNotifiche(); sincLocali(); }
+  const ok = PUSH ? await dialogo('Vuoi ricevere le notifiche?', 'Ti ricordiamo gli appuntamenti e ti avvisiamo di chiusure, cambi di orario, informazioni di ' + C.nome + ' e punti della Fidelity Card. Puoi cambiare idea quando vuoi dal Profilo.', 'Sì, avvisami', 'No, grazie')
+    : await dialogo('Vuoi un promemoria?', 'Ti avvisiamo con una notifica prima dell’appuntamento. Puoi cambiare idea quando vuoi dal Profilo.', 'Sì, avvisami', 'No, grazie');
+  if (ok) { const r = PUSH ? await attivaPush(true) : await permessoLocali(true); if (r === 'si' && !PUSH) await salvaPref(true); if (r === 'si' && PUSH) await chiediPromo(); if (r === 'si') toast('Perfetto, ti avviseremo'); aggNotifiche(); sincLocali(); }
   else { try { await setDoc(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, { notifiche: false }), { merge: true }); PROF = Object.assign(PROF || {}, { notifiche: false }); } catch (e) {} aggNotifiche(); }
 }
 function preparaPush() {

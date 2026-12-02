@@ -8,7 +8,9 @@ const CHIAMATE = 36;          /* chiamate verso Google per giro (il limite gratu
 const TELEFONI = 28;          /* telefoni per giro */
 const PAGINA = 150;           /* clienti preparati per giro in una comunicazione */
 const MARGINE = 15 * MIN;     /* si riguarda un po' indietro: l'orologio del computer del salone può sbagliare */
-const CAMPI_CLIENTE = ['notifiche', 'dispositivi', 'nome'];
+const CAMPI_CLIENTE = ['notifiche', 'dispositivi', 'nome', 'notVer', 'promo'];
+/* chi ha accettato solo i vecchi promemoria (notVer mancante) riceve solo quelli; le promozioni solo chi ha detto sì (promo) */
+const vuoleAvvisi = c => c.notVer >= 2, vuolePromo = c => c.notVer >= 2 && c.promo === true;
 
 /* etichetta corta e fissa di un messaggio (stesso messaggio = stessa etichetta) */
 export function etichetta(s) {
@@ -69,13 +71,15 @@ export class Giro {
       const d = await this.g.documento(this.sal, ['nome', 'notifiche', 'fidelity.validitaMesi']);
       if (!d) throw new Error('documento del salone non trovato');
       this.st.imp = JSON.stringify({ nome: d.nome || this.conf.nome || '', notifiche: d.notifiche || {}, mesi: (d.fidelity || {}).validitaMesi || 12 });
-      this.st.impLette = String(this.ora);
+      this.st.impPrima = this.st.impLette || String(this.ora); this.st.impLette = String(this.ora);
     }
     const i = JSON.parse(this.st.imp);
     this.n = L.impostazioni(i.notifiche); this.nome = i.nome; this.mesi = i.mesi;
     if (this.n.attive && !this.num('attivaDal')) {
       /* acceso adesso: si parte da adesso, niente messaggi vecchi */
       for (const k of ['attivaDal', 'promDa', 'avvisiDa', 'puntiDa']) this.st[k] = String(this.ora);
+      /* un telefono può registrarsi tra il clic sull'interruttore e questo momento: vale anche quello */
+      this.st.telefoniDal = String(this.num('impPrima') - MARGINE);
       this.log('acceso');
     } else if (!this.n.attive && this.num('attivaDal')) {
       this.st.attivaDal = '0';
@@ -127,7 +131,7 @@ export class Giro {
         const chiave = ['prm', p.id, p.data, p.ini, r.id].join('|'), v = L.valoriPromemoria(p, this.nome, this.ora), c = cl.get(p.uid);
         chiavi.push(chiave);
         /* solo i telefoni registrati dopo l'accensione: gli altri hanno ancora i promemoria programmati sul telefono */
-        if (c) righe.push(...this.righe(c, { chiave, titolo: L.testo(r.titolo, v) || this.nome, corpo: L.testo(r.testo, v), pagina: 'pm', canale: 'promemoria', scade: inizio, urgente: true }, this.num('attivaDal')));
+        if (c) righe.push(...this.righe(c, { chiave, titolo: L.testo(r.titolo, v) || this.nome, corpo: L.testo(r.testo, v), pagina: 'pm', canale: 'promemoria', scade: inizio, urgente: true }, this.num('telefoniDal')));
       }
       await this.env.DB.batch([this.inCoda(righe, true), this.segnaFatti(chiavi)]);
     }
@@ -147,7 +151,7 @@ export class Giro {
     const r = L.roma(this.ora), l = [];
     if (this.ora - this.num('avvisiOra') >= 5 * MIN) l.push(['avvisiOra', () => this.avvisi()]);
     if (this.ora - this.num('puntiOra') >= 5 * MIN) l.push(['puntiOra', () => this.punti()]);
-    if (this.n.inattivi.attivo && String(this.n.inattivi.testo).trim() && this.ora - this.num('visiteOra') >= MIN && (this.st.visiteFino !== L.piuGiorni(r.k, -1) || (this.st.inattiviFino !== r.k && r.m >= 600))) l.push(['visiteOra', () => this.visite(r)]);
+    if (this.n.inattivi.attivo && String(this.n.inattivi.testo).trim() && r.m >= 600 && this.st.inattiviFino !== r.k && this.ora - this.num('assentiOra') >= MIN) l.push(['assentiOra', () => this.assenti(r)]);
     if (this.st.pulito !== r.k) l.push(['pulizia', () => this.pulizia(r.k)]);
     if (!l.length) return;
     l.sort((x, y) => this.num(x[0]) - this.num(y[0]));
@@ -168,30 +172,20 @@ export class Giro {
     if (buoni.length) await this.env.DB.batch(si ? this.nuoviLavori(buoni.map(m => ({ chiave: 'pun|' + m.id, tipo: 'punti', dati: JSON.stringify({ id: m.id, uid: m.uid }) }))) : [this.segnaFatti(buoni.map(m => 'pun|' + m.id))]);
     this.st.puntiDa = String(Math.min(this.ora, Math.max(this.num('puntiDa'), ...l.map(m => m.agg || 0))));
   }
-  /* ultima visita dei clienti: un giorno per giro, tenuta qui (niente scritture su Firebase). Poi il richiamo degli assenti. */
-  async visite(r) {
-    const giorni = Math.min(365, Math.max(15, this.n.inattivi.giorni || 45)), ieri = L.piuGiorni(r.k, -1), inizio = L.piuGiorni(r.k, -giorni - 8);
-    if (!this.st.visiteDa || this.st.visiteDa > inizio || this.st.visiteFino < inizio) { this.st.visiteDa = inizio; this.st.visiteFino = inizio; }
-    if (this.st.visiteFino < ieri) {
-      const D = L.piuGiorni(this.st.visiteFino, 1);
-      const l = await this.g.cerca(this.sal, 'prenotazioni', [['data', 'EQUAL', D]], ['uid', 'stato', 'presenza']);
-      const uid = [...new Set(l.filter(p => p.stato === 'ok' && p.uid && p.uid !== 'manuale' && p.presenza !== 'no').map(p => p.uid))];
-      if (uid.length) await this.q('INSERT INTO visite SELECT ?1,value,?3 FROM json_each(?2) WHERE 1 ON CONFLICT (salone,uid) DO UPDATE SET data=max(data,excluded.data)', this.S, JSON.stringify(uid), D).run();
-      this.st.visiteFino = D; return;
-    }
-    if (r.m < 600) return;
-    if (!this.st.inattiviFino) this.st.inattiviFino = ieri;
+  /* clienti assenti: chi era venuto esattamente N giorni fa. Se poi è tornato si controlla al momento di scrivergli. */
+  async assenti(r) {
+    const giorni = Math.min(365, Math.max(15, this.n.inattivi.giorni || 45));
+    if (!this.st.inattiviFino) this.st.inattiviFino = L.piuGiorni(r.k, -1);
     if (this.st.inattiviFino < L.piuGiorni(r.k, -7)) this.st.inattiviFino = L.piuGiorni(r.k, -7);
-    if (this.st.inattiviFino >= r.k) return;
     const D = L.piuGiorni(this.st.inattiviFino, 1), limite = L.piuGiorni(D, -giorni);
-    const l = (await this.q('SELECT uid FROM visite WHERE salone=?1 AND data=?2', this.S, limite).all()).results;
-    if (l.length) await this.env.DB.batch(this.nuoviLavori(l.map(x => ({ chiave: 'ina|' + x.uid + '|' + limite, tipo: 'inattivo', dati: JSON.stringify({ uid: x.uid, limite }) }))));
+    const l = await this.g.cerca(this.sal, 'prenotazioni', [['data', 'EQUAL', limite]], ['uid', 'stato', 'presenza']);
+    const uid = [...new Set(l.filter(p => p.stato === 'ok' && p.uid && p.uid !== 'manuale' && p.presenza !== 'no').map(p => p.uid))];
+    if (uid.length) await this.env.DB.batch(this.nuoviLavori(uid.map(u => ({ chiave: 'ina|' + u + '|' + limite, tipo: 'inattivo', dati: JSON.stringify({ uid: u, limite }) }))));
     this.st.inattiviFino = D;
   }
   async pulizia(k) {
     await this.env.DB.batch([
       this.q('DELETE FROM fatti WHERE salone=?1 AND ts<?2', this.S, this.ora - 130 * GIORNO),
-      this.q('DELETE FROM visite WHERE salone=?1 AND data<?2', this.S, L.piuGiorni(k, -400)),
       this.q('DELETE FROM coda WHERE salone=?1 AND presa>0 AND presa<?2', this.S, this.ora - 2 * GIORNO)]);
     this.st.pulito = k;
   }
@@ -215,10 +209,12 @@ export class Giro {
   }
   finito(j) { return this.q('DELETE FROM lavori WHERE salone=?1 AND chiave=?2', this.S, j.chiave); }
   async prepara_avviso(j, d) {
-    const a = await this.g.documento(this.sal + '/avvisi/' + d.id, ['titolo', 'testo', 'scade']);
+    const a = await this.g.documento(this.sal + '/avvisi/' + d.id, ['titolo', 'testo', 'scade', 'tipo']);
     if (!a || (a.scade && a.scade <= this.ora) || !this.n.comunicazioni) return this.finito(j).run();   /* tolta o scaduta nel frattempo */
-    const cl = await this.g.cerca(this.sal, 'clienti', [['notifiche', 'EQUAL', true]], CAMPI_CLIENTE, { perNome: true, dopo: d.dopo, limite: PAGINA });
-    const righe = cl.flatMap(c => this.righe(c, { chiave: j.chiave, titolo: a.titolo || this.nome, corpo: a.testo || '', pagina: 'pa', canale: 'salone', scade: a.scade || 0 }));
+    /* senza tipo (gestionale non aggiornato) si tratta come promozione: nel dubbio va solo a chi ha accettato */
+    const avviso = a.tipo === 'avviso';
+    const cl = await this.g.cerca(this.sal, 'clienti', [[avviso ? 'notifiche' : 'promo', 'EQUAL', true]], CAMPI_CLIENTE, { perNome: true, dopo: d.dopo, limite: PAGINA });
+    const righe = cl.filter(avviso ? vuoleAvvisi : vuolePromo).flatMap(c => this.righe(c, { chiave: j.chiave, titolo: a.titolo || this.nome, corpo: a.testo || '', pagina: 'pa', canale: 'salone', scade: a.scade || 0 }));
     /* messaggi pronti e punto di arrivo salvati insieme: niente doppioni se si interrompe */
     await this.env.DB.batch([this.inCoda(righe), cl.length < PAGINA ? this.finito(j)
       : this.q('UPDATE lavori SET dati=?3 WHERE salone=?1 AND chiave=?2', this.S, j.chiave, JSON.stringify({ id: d.id, dopo: cl[cl.length - 1].id }))]);
@@ -229,15 +225,16 @@ export class Giro {
     if (!m || !(m.punti > 0) || !this.n.punti.attivo) return this.finito(j).run();   /* annullati nel frattempo */
     const [c] = await this.g.documenti(this.sal + '/clienti', [d.uid], CAMPI_CLIENTE);
     const v = { punti: m.punti, saldo: L.saldo(movs, this.mesi, L.roma(this.ora).k), nome: (c || {}).nome || '', salone: this.nome };
-    await this.env.DB.batch([this.inCoda(c ? this.righe(c, { chiave: j.chiave, titolo: this.nome, corpo: L.testo(this.n.punti.testo, v), pagina: 'pf', canale: 'salone' }) : []), this.finito(j)]);
+    await this.env.DB.batch([this.inCoda(c && vuoleAvvisi(c) ? this.righe(c, { chiave: j.chiave, titolo: this.nome, corpo: L.testo(this.n.punti.testo, v), pagina: 'pf', canale: 'salone' }) : []), this.finito(j)]);
   }
   async prepara_inattivo(j, d) {
+    const [c] = await this.g.documenti(this.sal + '/clienti', [d.uid], CAMPI_CLIENTE);
+    if (!this.n.inattivi.attivo || !c || c.notifiche !== true || !vuolePromo(c)) return this.finito(j).run();
     const oggi = L.roma(this.ora).k, l = (await this.g.cerca(this.sal, 'prenotazioni', [['uid', 'EQUAL', d.uid]], ['data', 'stato', 'presenza'])).filter(p => p.stato === 'ok');
     const ultima = l.filter(p => p.data < oggi && p.presenza !== 'no').map(p => p.data).sort().pop();
-    if (!this.n.inattivi.attivo || l.some(p => p.data >= oggi) || ultima !== d.limite) return this.finito(j).run();
-    const [c] = await this.g.documenti(this.sal + '/clienti', [d.uid], CAMPI_CLIENTE);
-    const v = { nome: (c || {}).nome || '', salone: this.nome };
-    await this.env.DB.batch([this.inCoda(c ? this.righe(c, { chiave: j.chiave, titolo: this.nome, corpo: L.testo(this.n.inattivi.testo, v), pagina: 'p1', canale: 'salone' }) : []), this.finito(j)]);
+    if (l.some(p => p.data >= oggi) || ultima !== d.limite) return this.finito(j).run();
+    const v = { nome: c.nome || '', salone: this.nome };
+    await this.env.DB.batch([this.inCoda(this.righe(c, { chiave: j.chiave, titolo: this.nome, corpo: L.testo(this.n.inattivi.testo, v), pagina: 'p1', canale: 'salone' })), this.finito(j)]);
   }
 
   /* ---------- invio: prima i promemoria, poi il resto ---------- */

@@ -521,19 +521,22 @@ function vComunicazioni() {
   const ora = Date.now(), L = AV.slice().sort((a, b) => (b.creato || 0) - (a.creato || 0));
   const dom = new Date(); dom.setDate(dom.getDate() + 7);
   $('vista').innerHTML = `<div class="card"><h3>Crea comunicazione</h3><p class="hint">I clienti la vedono nell’app, in Profilo → Avvisi, con un pallino finché non la leggono. Sparisce da sola alla scadenza.</p>
+    <label>Tipo<select id="cTipo"><option value="">Scegli…</option><option value="avviso">Avviso del negozio (chiusure, orari, informazioni)</option><option value="promo">Promozione (sconti, offerte, inviti)</option></select></label><p class="hint" id="cTipoH" style="margin:4px 0 8px">Tutti la vedono nell’app. La notifica sul telefono dipende dal tipo.</p>
     <label>Titolo<input id="cT" maxlength="30" placeholder="Es. Chiusura per ferie"></label><small class="cnt" id="cTn">0 / 30</small>
     <label style="margin-top:8px">Testo<textarea id="cX" maxlength="2000" style="min-height:140px" placeholder="Scrivi il messaggio per i clienti"></textarea></label><small class="cnt" id="cXn">Caratteri: 0/2000</small>
     <div class="grid2" style="margin-top:8px"><label>Data di scadenza<input type="date" id="cD" value="${iso(dom)}"></label><label>Orario di scadenza<input type="time" id="cO" value="23:59"></label></div>
     <p class="err" id="cE"></p><button class="bt pri" id="cInv">Invia a tutti i clienti</button></div>
-   <div class="card"><h3>Comunicazioni inviate</h3><p class="hint" style="margin-top:0">Qui vedi le ultime ${MAX_AVVISI} inviate.</p>${L.length ? L.map(a => `<div class="li"><div class="t"><b>${esc(a.titolo)}</b><small>${a.scade > ora ? 'Visibile fino al ' + new Date(a.scade).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'Scaduta'} · inviata il ${new Date(a.creato).toLocaleDateString('it-IT')}</small><p style="margin:6px 0 0;white-space:pre-line">${esc(a.testo)}</p></div><button class="bt sm no" data-del="${esc(a.id)}">Elimina</button></div>`).join('') : '<p class="hint" style="margin:0">Nessuna comunicazione.</p>'}</div>`;
+   <div class="card"><h3>Comunicazioni inviate</h3><p class="hint" style="margin-top:0">Qui vedi le ultime ${MAX_AVVISI} inviate.</p>${L.length ? L.map(a => `<div class="li"><div class="t"><b>${esc(a.titolo)}</b><small>${a.tipo === 'promo' ? 'Promozione · ' : a.tipo === 'avviso' ? 'Avviso · ' : ''}${a.scade > ora ? 'Visibile fino al ' + new Date(a.scade).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : 'Scaduta'} · inviata il ${new Date(a.creato).toLocaleDateString('it-IT')}</small><p style="margin:6px 0 0;white-space:pre-line">${esc(a.testo)}</p></div><button class="bt sm no" data-del="${esc(a.id)}">Elimina</button></div>`).join('') : '<p class="hint" style="margin:0">Nessuna comunicazione.</p>'}</div>`;
+  $('cTipo').onchange = e => { $('cTipoH').textContent = e.target.value === 'avviso' ? 'La notifica va a chi ha attivato promemoria e avvisi. Non usarlo per sconti e offerte.' : e.target.value === 'promo' ? 'La notifica va solo a chi ha accettato promozioni e offerte.' : 'Tutti la vedono nell’app. La notifica sul telefono dipende dal tipo.'; };
   $('cT').oninput = e => { $('cTn').textContent = e.target.value.length + ' / 30'; };
   $('cX').oninput = e => { $('cXn').textContent = 'Caratteri: ' + e.target.value.length + '/2000'; };
   $('cInv').onclick = async () => {
-    const titolo = $('cT').value.trim(), testo = $('cX').value.trim(), scade = new Date($('cD').value + 'T' + ($('cO').value || '23:59')).getTime();
+    const tipo = $('cTipo').value, titolo = $('cT').value.trim(), testo = $('cX').value.trim(), scade = new Date($('cD').value + 'T' + ($('cO').value || '23:59')).getTime();
+    if (!tipo) return $('cE').textContent = 'Scegli il tipo: avviso o promozione.';
     if (!titolo || !testo) return $('cE').textContent = 'Scrivi titolo e testo.';
     if (!(scade > Date.now())) return $('cE').textContent = 'La scadenza deve essere nel futuro.';
     const id = nid('n');
-    try { await setDoc(doc(colA, id), { id, titolo, testo, creato: Date.now(), scade }); toast('Comunicazione inviata'); render(); }
+    try { await setDoc(doc(colA, id), { id, tipo, titolo, testo, creato: Date.now(), scade }); toast('Comunicazione inviata'); render(); }
     catch (e) { $('cE').textContent = e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase.' : 'Invio non riuscito. Riprova.'; }
   };
   $('vista').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!await conferma('Eliminare la comunicazione?', 'I clienti non la vedranno più.', 'Elimina')) return; try { await deleteDoc(doc(colA, b.dataset.del)); avvisoTolto(b.dataset.del); toast('Eliminata'); } catch (e) { toast('Non riuscito.'); } });
@@ -923,11 +926,11 @@ function esempioNotifica(prima) {
 }
 const anteprima = (titolo, testo, prima) => `<div class="nprev"><span class="nico"><svg data-i="campana"></svg></span><div><b>${esc(window.testoNotifica(titolo, esempioNotifica(prima)) || C.nome)}</b><p>${esc(window.testoNotifica(testo, esempioNotifica(prima)))}</p></div></div>`;
 function vNotifiche() {
-  const n = notD(), attivi = CL.filter(c => c.notifiche && (c.dispositivi || []).length).length;
+  const n = notD(), attivi = CL.filter(c => c.notifiche && (c.dispositivi || []).length).length, promo = CL.filter(c => c.notifiche && c.promo === true && (c.dispositivi || []).length).length;
   const seg = '<p class="hint" style="margin:6px 0 0">Puoi usare: <b>{{nome}}</b> (nome del cliente), <b>{{quando}}</b> (es. “domani alle 15:30”), <b>{{ora}}</b>, <b>{{giorno}}</b>, <b>{{servizi}}</b>, <b>{{operatore}}</b>, <b>{{salone}}</b>.</p>';
   $('vista').innerHTML = `<div class="card nstato"><label class="sw" style="font-weight:700"><input type="checkbox" data-k="notifiche.attive" ${n.attive ? 'checked' : ''}> Invio notifiche attivo</label>
-     <p class="hint" style="margin:6px 0 0">${n.attive ? 'Acceso: nell’app compare la domanda “Vuoi un promemoria?” e il tasto Notifiche nel Profilo, e il servizio di invio manda i messaggi qui sotto.' : 'Spento: l’app non chiede le notifiche e non parte nessun messaggio. Accendilo quando Eurogestion ti conferma che il servizio di invio è pronto. Le impostazioni qui sotto restano salvate e pronte.'}</p>
-     <p style="margin:10px 0 0"><b>📣 ${attivi} ${attivi === 1 ? 'cliente ha' : 'clienti hanno'} attivato le notifiche nell’app</b></p></div>
+     <p class="hint" style="margin:6px 0 0">${n.attive ? 'Acceso: nell’app compaiono la domanda sulle notifiche e, nel Profilo, i tasti “Promemoria e avvisi” e “Promozioni e offerte”, e il servizio di invio manda i messaggi qui sotto.' : 'Spento: l’app non chiede le notifiche e non parte nessun messaggio. Accendilo quando Eurogestion ti conferma che il servizio di invio è pronto. Le impostazioni qui sotto restano salvate e pronte.'}</p>
+     <p style="margin:10px 0 0"><b>📣 ${attivi} ${attivi === 1 ? 'cliente ha' : 'clienti hanno'} attivato le notifiche nell’app</b><br><span class="hint">${promo} ${promo === 1 ? 'ha' : 'hanno'} accettato anche promozioni e offerte</span></p></div>
    <div class="card"><h3 style="margin:0 0 4px">Promemoria degli appuntamenti</h3><p class="hint">Quanto tempo prima dell’appuntamento arriva ogni promemoria. Puoi averne fino a 3.</p>
      ${n.promemoria.map((r, i) => { const [u] = unitaDi(r.prima); return `<div class="nrem">
        <div class="nrtop"><label class="sw"><input type="checkbox" data-k="notifiche.promemoria.${i}.attivo" ${r.attivo ? 'checked' : ''}> Attivo</label>
@@ -937,14 +940,14 @@ function vNotifiche() {
        <div><span class="hint" style="display:block;margin:0 0 6px">Anteprima</span><div id="nprev_${i}">${anteprima(r.titolo, r.testo, r.prima)}</div></div></div></div>`; }).join('') || '<p class="hint">Nessun promemoria: i clienti non verranno avvisati prima dell’appuntamento.</p>'}
      ${n.promemoria.length < 3 ? '<button class="bt sm" id="nAdd">+ Aggiungi promemoria</button>' : ''}${seg}</div>
    <div class="card"><h3 style="margin:0 0 10px">Altri messaggi</h3>
-     <label class="sw"><input type="checkbox" data-k="notifiche.comunicazioni" ${n.comunicazioni ? 'checked' : ''}> Quando pubblichi una comunicazione, invia anche una notifica</label>
+     <label class="sw"><input type="checkbox" data-k="notifiche.comunicazioni" ${n.comunicazioni ? 'checked' : ''}> Quando pubblichi una comunicazione, invia anche una notifica</label><p class="hint" style="margin:4px 0 0">Gli avvisi vanno a chi ha attivato promemoria e avvisi; le promozioni solo a chi le ha accettate.</p>
      <div class="nsep"></div>
      <label class="sw"><input type="checkbox" data-k="notifiche.punti.attivo" ${n.punti.attivo ? 'checked' : ''}> Avvisa il cliente quando riceve punti della Fidelity Card</label>
      <label style="margin-top:8px">Messaggio<input data-k="notifiche.punti.testo" maxlength="160" value="${esc(n.punti.testo)}"></label><p class="hint" style="margin:4px 0 0"><b>{{punti}}</b> = punti ricevuti, <b>{{saldo}}</b> = totale.</p>
      <div class="nsep"></div>
      <label class="sw"><input type="checkbox" data-k="notifiche.inattivi.attivo" ${n.inattivi.attivo ? 'checked' : ''}> Scrivi ai clienti che non vengono da un po’</label>
      <div class="grid2" style="margin-top:8px"><label>Dopo quanti giorni dall’ultima visita<input type="number" min="15" max="365" data-k="notifiche.inattivi.giorni" data-n value="${n.inattivi.giorni}"></label><span></span></div>
-     <label style="margin-top:8px">Messaggio<input data-k="notifiche.inattivi.testo" maxlength="200" value="${esc(n.inattivi.testo)}"></label><p class="hint" style="margin:4px 0 0">Arriva una volta sola, a chi non ha appuntamenti in programma.</p>
+     <label style="margin-top:8px">Messaggio<input data-k="notifiche.inattivi.testo" maxlength="200" value="${esc(n.inattivi.testo)}"></label><p class="hint" style="margin:4px 0 0">Arriva una volta sola, a chi ha accettato promozioni e offerte e non ha appuntamenti in programma.</p>
      <div class="nsep"></div>
      <b style="display:block;margin-bottom:6px">Orario di silenzio</b><p class="hint" style="margin:0 0 8px">In queste ore non partono messaggi (comunicazioni, punti, clienti inattivi): arrivano alla fine del silenzio. I promemoria degli appuntamenti partono sempre all’orario giusto.</p>
      <div class="grid2" style="max-width:360px"><label>Dalle<input type="time" data-k="notifiche.silenzio.da" value="${esc(n.silenzio.da)}"></label><label>Alle<input type="time" data-k="notifiche.silenzio.a" value="${esc(n.silenzio.a)}"></label></div></div>`;
