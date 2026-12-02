@@ -42,6 +42,7 @@ export class Giro {
     try {
       if (!await this.passo('impostazioni', () => this.impostazioni()) || !this.n.attive) return 'spento';
       await this.passo('promemoria', () => this.promemoria());
+      await this.passo('cambi', () => this.cambi());
       await this.passo('novita', () => this.novita());
       await this.passo('lavori', () => this.lavori());
       await this.passo('invio', () => this.invio());
@@ -136,6 +137,29 @@ export class Giro {
       await this.env.DB.batch([this.inCoda(righe, true), this.segnaFatti(chiavi)]);
     }
     this.st.promDa = String(a);
+  }
+  /* ---------- appuntamenti annullati o spostati dal salone (campo modSalone, scritto dal gestionale) ----------
+     Avviso subito al cliente, anche nel silenzio come i promemoria; solo per appuntamenti non ancora passati. */
+  async cambi() {
+    if (this.ora - this.num('cambiOra') < 2 * MIN) return;
+    this.st.cambiOra = String(this.ora);
+    if (!this.num('cambiDa')) this.st.cambiDa = String(this.num('attivaDal') || this.ora);
+    const da = Math.max(this.num('attivaDal'), this.num('cambiDa') - MARGINE);
+    const l = await this.g.cerca(this.sal, 'prenotazioni', [['modSalone', 'GREATER_THAN', da]], ['uid', 'data', 'ini', 'stato', 'nome', 'servizi', 'staffNome', 'modSalone'], { limite: 100 });
+    if (!l.length) return;
+    this.st.cambiDa = String(Math.min(this.ora, Math.max(this.num('cambiDa'), ...l.map(p => p.modSalone || 0))));
+    const chiave = p => 'cam|' + p.id + '|' + p.modSalone;
+    const buoni = this.n.cambi.attivo ? l.filter(p => p.uid && p.uid !== 'manuale' && p.data && p.ini >= 0 && L.istante(p.data, p.ini) > this.ora) : [];
+    const righe = [];
+    if (buoni.length) {
+      const cl = new Map((await this.g.documenti(this.sal + '/clienti', [...new Set(buoni.map(p => p.uid))], CAMPI_CLIENTE)).map(c => [c.id, c]));
+      for (const p of buoni) {
+        const c = cl.get(p.uid); if (!c) continue;
+        const t = p.stato === 'annullata' ? this.n.cambi.annullato : this.n.cambi.spostato, v = L.valoriPromemoria(p, this.nome, this.ora);
+        righe.push(...this.righe(c, { chiave: chiave(p), titolo: L.testo(t.titolo, v) || this.nome, corpo: L.testo(t.testo, v), pagina: 'pm', canale: 'promemoria', scade: L.istante(p.data, p.ini), urgente: true }));
+      }
+    }
+    await this.env.DB.batch([this.inCoda(righe, true), this.segnaFatti(l.map(chiave))]);
   }
   async appuntamenti(k, minuti) {
     const campi = ['uid', 'data', 'ini', 'stato', 'creata', 'nome', 'servizi', 'staffNome'];

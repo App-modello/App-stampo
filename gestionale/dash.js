@@ -177,7 +177,8 @@ function valida(d) {
   if (!d.staff.length) return 'Serve almeno un operatore.';
   if (d.notifiche) { const n = d.notifiche;
     if ((n.promemoria || []).some(r => !(r.prima >= 1) || !String(r.testo).trim())) return 'Notifiche: ogni promemoria deve avere un messaggio e un anticipo.';
-    if (n.inattivi && n.inattivi.attivo && !(n.inattivi.giorni >= 15)) return 'Notifiche: i clienti inattivi vanno cercati dopo almeno 15 giorni.'; }
+    if (n.inattivi && n.inattivi.attivo && !(n.inattivi.giorni >= 15)) return 'Notifiche: i clienti inattivi vanno cercati dopo almeno 15 giorni.';
+    if (n.cambi && n.cambi.attivo && ['annullato', 'spostato'].some(k => !String((n.cambi[k] || {}).testo || '').trim())) return 'Notifiche: scrivi il messaggio per gli appuntamenti annullati e spostati.'; }
   if (d.fidelity) { const f = d.fidelity;
     if (!(f.validitaMesi >= 1)) return 'Fidelity Card: i punti devono valere almeno 1 mese.';
     if (f.scaglioni.some(x => !(x.da >= 0) || !(x.punti >= 0))) return 'Fidelity Card: controlla gli scaglioni (importi e punti).';
@@ -280,13 +281,46 @@ function dettaglio(b) {
    ${b.note ? `<p><b>Note:</b> ${esc(b.note)}</p>` : ''}
    ${b.tel ? `<p style="margin:0 0 6px">${esc(b.tel)}</p>${contatti(b.tel)}` : ''}
    <p class="hint" style="margin-top:12px">${b.uid === 'manuale' ? 'Inserito dalla gestione' : 'Prenotato il ' + new Date(b.creata).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>
-   <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="bt" id="dX">Chiudi</button><button class="bt no" id="dAnn">Annulla appuntamento</button></div>`);
+   <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="bt" id="dX">Chiudi</button><button class="bt" id="dSp">Sposta</button><button class="bt no" id="dAnn">Annulla appuntamento</button></div>`);
   $('dX').onclick = chiudi;
+  $('dSp').onclick = () => sposta(b);
   $('dAnn').onclick = async () => {
-    if (!await conferma('Annullare l’appuntamento?', b.nome + ' – ' + dataLunga(b.data) + ' ' + hm(b.ini), 'Sì, annulla')) return;
+    if (!await conferma('Annullare l’appuntamento?', b.nome + ' – ' + dataLunga(b.data) + ' ' + hm(b.ini) + (b.uid !== 'manuale' ? '. Il cliente riceverà una notifica.' : ''), 'Sì, annulla')) return;
     if (!PL.some(x => x.id === b.id) && !await aggiornatoDaServer(b)) return;
-    try { const ann = { stato: 'annullata', annullataIl: Date.now(), annullataDa: 'salone' }, w = writeBatch(db); w.update(doc(colP, b.id), ann); w.delete(doc(colB, b.id)); await w.commit(); storicoAggiorna(b.id, x => x && Object.assign(x, ann)); toast('Appuntamento annullato'); }
+    /* modSalone: il servizio delle notifiche avvisa il cliente */
+    try { const ora = Date.now(), ann = { stato: 'annullata', annullataIl: ora, annullataDa: 'salone', modSalone: ora }, w = writeBatch(db); w.update(doc(colP, b.id), ann); w.delete(doc(colB, b.id)); await w.commit(); storicoAggiorna(b.id, x => x && Object.assign(x, ann)); toast('Appuntamento annullato'); }
     catch (e) { toast('Non riuscito. Riprova.'); }
+  };
+}
+/* Sposta un appuntamento (giorno, ora, operatore) senza annullarlo: stessi servizi, durata e cliente.
+   Se è di un cliente dell'app, il servizio delle notifiche lo avvisa con il nuovo orario (campo modSalone). */
+function sposta(b) {
+  if (b.data < giorniFa(GIORNI_BUSY)) return toast(VECCHIO_BUSY);
+  finestra(`<h3>Sposta appuntamento</h3>
+   <p class="hint" style="margin:0 0 10px"><b>${esc(b.nome)} ${esc(b.cogn || '')}</b> · ${esc(b.servizi.map(s => s.nome).join(', '))} · ${fd(b.dur)}<br>Ora: <span style="text-transform:capitalize">${esc(dataLunga(b.data))}</span>, ${hm(b.ini)} con ${esc(b.staffNome || '')}</p>
+   <div class="grid3"><label>Operatore<select id="sSt">${C.staff.map(s => `<option value="${s.id}" ${s.id === b.staff ? 'selected' : ''}>${esc(s.nome)}</option>`).join('')}</select></label><label>Giorno<input type="date" id="sData" value="${b.data}"></label><label>Ora<input type="time" id="sOra" step="300" value="${hm(b.ini)}"></label></div>
+   ${b.uid !== 'manuale' ? '<p class="hint" style="margin:10px 0 0">Il cliente vede subito il nuovo orario nell’app e riceve una notifica.</p>' : ''}
+   <p class="err" id="sErr"></p>
+   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="bt" id="sNo">Annulla</button><button class="bt pri" id="sOk">Sposta</button></div>`);
+  $('sNo').onclick = () => dettaglio(b);
+  $('sOk').onclick = async () => {
+    const data = $('sData').value, ini = daHm($('sOra').value), st = C.staff.find(s => s.id === $('sSt').value);
+    if (!data || ini == null || !st) return $('sErr').textContent = 'Scegli giorno, ora e operatore.';
+    if (data === b.data && ini === b.ini && st.id === b.staff) return $('sErr').textContent = 'Scegli un giorno, un’ora o un operatore diversi.';
+    if (data < giorniFa(GIORNI_BUSY)) return $('sErr').textContent = VECCHIO_BUSY;
+    const dur = b.dur || (b.fine - b.ini), fine = ini + dur;
+    if (fine > 1440) return $('sErr').textContent = 'L’appuntamento finirebbe dopo mezzanotte: scegli un’ora prima.';
+    if (data === iso(new Date()) && ini < new Date().getHours() * 60 + new Date().getMinutes() && !await conferma('Orario già passato', 'Spostare comunque l’appuntamento a un orario di oggi già passato?', 'Sposta comunque', 'No')) return;
+    if (!fasceGiorno(data).some(f => ini >= f[0] && fine <= f[1]) && !await conferma('Fuori orario', 'In quell’orario il salone risulta chiuso. Spostare comunque?', 'Sposta comunque', 'No')) return;
+    const sovr = attive().find(x => x.id !== b.id && x.data === data && x.staff === st.id && ini < x.fine && x.ini < fine);
+    if (sovr && !await conferma('Orario occupato', st.nome + ' ha già ' + sovr.nome + ' alle ' + hm(sovr.ini) + '. Spostare comunque?', 'Sposta comunque', 'No')) return;
+    const blk = BK.find(x => x.data === data && x.staff === st.id && (x.tipo === 'blocco' || x.tipo === 'assenza') && ini < x.fine && x.ini < fine);
+    if (blk && !await conferma(blk.tipo === 'assenza' ? st.nome + ' è segnato assente' : 'Fascia bloccata', 'Spostare comunque l’appuntamento?', 'Sposta comunque', 'No')) return;
+    if (!PL.some(x => x.id === b.id) && !await aggiornatoDaServer(b)) return;
+    const ora = Date.now(), mod = { data, ini, fine, dur, staff: st.id, staffNome: st.nome, spostataIl: ora, orarioPrima: { data: b.data, ini: b.ini, staff: b.staff }, modSalone: ora };
+    $('sOk').disabled = true;
+    try { const w = writeBatch(db); w.update(doc(colP, b.id), mod); w.set(doc(colB, b.id), { data, ini, fine, staff: st.id }); await w.commit(); storicoAggiorna(b.id, x => x && Object.assign(x, mod)); chiudi(); giorno = data; toast(b.uid !== 'manuale' ? 'Spostato: il cliente riceverà una notifica' : 'Appuntamento spostato'); render(); }
+    catch (e) { $('sOk').disabled = false; $('sErr').textContent = e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase.' : 'Spostamento non riuscito. Riprova.'; }
   };
 }
 /* Nuovo appuntamento: si può scegliere un cliente registrato, così lo vede nella sua app */
@@ -913,7 +947,7 @@ function fRegolamento() {
 }
 
 /* ---------- NOTIFICHE PUSH: promemoria prima degli appuntamenti e altri messaggi ai clienti ---------- */
-const notD = () => { if (!D.notifiche) D.notifiche = cp(window.APP_SEED.notifiche); const n = D.notifiche, s = window.APP_SEED.notifiche; ['punti', 'inattivi', 'silenzio'].forEach(k => { if (!n[k]) n[k] = cp(s[k]); }); if (!n.promemoria) n.promemoria = []; return n; };
+const notD = () => { if (!D.notifiche) D.notifiche = cp(window.APP_SEED.notifiche); const n = D.notifiche, s = window.APP_SEED.notifiche; ['punti', 'inattivi', 'silenzio', 'cambi'].forEach(k => { if (!n[k]) n[k] = cp(s[k]); }); ['annullato', 'spostato'].forEach(k => { if (!n.cambi[k]) n.cambi[k] = cp(s.cambi[k]); }); if (!n.promemoria) n.promemoria = []; return n; };
 const UNITA = [[1440, 'giorni'], [60, 'ore'], [1, 'minuti']];
 const unitaDi = m => UNITA.find(([u]) => m % u === 0) || UNITA[2];
 const quandoTxt = m => { const [u, t] = unitaDi(m), n = m / u; return n + ' ' + (n === 1 ? { giorni: 'giorno', ore: 'ora', minuti: 'minuto' }[t] : t) + ' prima'; };
@@ -939,6 +973,11 @@ function vNotifiche() {
        <div class="grid2"><div><label>Titolo<input data-k="notifiche.promemoria.${i}.titolo" data-nprev="${i}" maxlength="60" value="${esc(r.titolo)}"></label><label style="margin-top:8px">Messaggio<textarea data-k="notifiche.promemoria.${i}.testo" data-nprev="${i}" maxlength="240" style="min-height:76px">${esc(r.testo)}</textarea></label></div>
        <div><span class="hint" style="display:block;margin:0 0 6px">Anteprima</span><div id="nprev_${i}">${anteprima(r.titolo, r.testo, r.prima)}</div></div></div></div>`; }).join('') || '<p class="hint">Nessun promemoria: i clienti non verranno avvisati prima dell’appuntamento.</p>'}
      ${n.promemoria.length < 3 ? '<button class="bt sm" id="nAdd">+ Aggiungi promemoria</button>' : ''}${seg}</div>
+   <div class="card"><h3 style="margin:0 0 4px">Appuntamenti annullati o spostati</h3><p class="hint">Quando annulli o sposti dall’agenda l’appuntamento di un cliente dell’app, gli arriva subito una notifica, anche nell’orario di silenzio.</p>
+     <label class="sw"><input type="checkbox" data-k="notifiche.cambi.attivo" ${n.cambi.attivo ? 'checked' : ''}> Avvisa il cliente</label>
+     ${[['annullato', 'Appuntamento annullato'], ['spostato', 'Appuntamento spostato (con il nuovo giorno e la nuova ora)']].map(([k, t]) => `<div class="nrem"><b style="display:block;margin-bottom:6px">${t}</b>
+       <div class="grid2"><div><label>Titolo<input data-k="notifiche.cambi.${k}.titolo" data-cprev="${k}" maxlength="60" value="${esc(n.cambi[k].titolo)}"></label><label style="margin-top:8px">Messaggio<textarea data-k="notifiche.cambi.${k}.testo" data-cprev="${k}" maxlength="240" style="min-height:76px">${esc(n.cambi[k].testo)}</textarea></label></div>
+       <div><span class="hint" style="display:block;margin:0 0 6px">Anteprima</span><div id="cprev_${k}">${anteprima(n.cambi[k].titolo, n.cambi[k].testo, 1440)}</div></div></div></div>`).join('')}${seg}</div>
    <div class="card"><h3 style="margin:0 0 10px">Altri messaggi</h3>
      <label class="sw"><input type="checkbox" data-k="notifiche.comunicazioni" ${n.comunicazioni ? 'checked' : ''}> Quando pubblichi una comunicazione, invia anche una notifica</label><p class="hint" style="margin:4px 0 0">Gli avvisi vanno a chi ha attivato promemoria e avvisi; le promozioni solo a chi le ha accettate.</p>
      <div class="nsep"></div>
@@ -955,6 +994,7 @@ function vNotifiche() {
   const minuti = i => { const v = Math.max(1, Math.round(+$('vista').querySelector(`[data-pv="${i}"]`).value || 1)), u = +$('vista').querySelector(`[data-pu="${i}"]`).value; return v * u; };
   $('vista').querySelectorAll('[data-pv],[data-pu]').forEach(el => el.onchange = el.oninput = () => { const i = +(el.dataset.pv ?? el.dataset.pu); n.promemoria[i].prima = minuti(i); segna(); $('nprev_' + i).innerHTML = anteprima(n.promemoria[i].titolo, n.promemoria[i].testo, n.promemoria[i].prima); window.riempiIcone($('nprev_' + i)); });
   $('vista').querySelectorAll('[data-nprev]').forEach(el => el.addEventListener('input', () => { const i = +el.dataset.nprev, r = n.promemoria[i]; $('nprev_' + i).innerHTML = anteprima(r.titolo, r.testo, r.prima); window.riempiIcone($('nprev_' + i)); }));
+  $('vista').querySelectorAll('[data-cprev]').forEach(el => el.addEventListener('input', () => { const k = el.dataset.cprev, r = n.cambi[k]; $('cprev_' + k).innerHTML = anteprima(r.titolo, r.testo, 1440); window.riempiIcone($('cprev_' + k)); }));
   $('vista').querySelectorAll('[data-ndel]').forEach(b => b.onclick = () => { n.promemoria.splice(+b.dataset.ndel, 1); segna(); render(); });
   if ($('nAdd')) $('nAdd').onclick = () => { n.promemoria.push({ id: nid('r'), attivo: true, prima: 180, titolo: 'Promemoria', testo: 'Ti aspettiamo {{quando}} da {{salone}}.' }); segna(); render(); };
 }

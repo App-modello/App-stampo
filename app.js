@@ -35,7 +35,7 @@ const avatar = st => `<span class="av">${st && st.foto ? `<img src="${esc(st.fot
 
 /* ---------- dati del salone ---------- */
 let C = cp(window.APP_SEED);
-let BUSY = [], busyOk = false, utente = null, PROF = null, MIE = [], mieOk = false, storico = false;
+let BUSY = [], busyOk = false, utente = null, PROF = null, profOk = false, MIE = [], mieOk = false, storico = false;
 let sel = [], staffSel = 'any', giorno = null, ora = null, mese = null;
 let prCfg = false, prAuth = false;
 const prova = () => { if (prCfg && prAuth && window.splashPronto) window.splashPronto(); };
@@ -335,7 +335,7 @@ $('bConf').onclick = async () => {
   $('okTxt').textContent = `Ti aspettiamo ${dataLunga(giorno)} alle ${hm(ora)} con ${st.nome}.`;
   ULTIMA = rec;
   sel = []; ora = null; giorno = null; staffSel = 'any'; $('fNote').value = '';
-  STORIA = ['ph']; vai('p5'); setTimeout(async () => { await chiediCalendario(rec); proponiNotifiche(); }, 600);
+  STORIA = ['ph']; vai('p5'); setTimeout(async () => { await chiediCalendario(rec); proponiNotifiche(true); }, 600);
 };
 function gcal(b) {
   const dt = (k, m) => k.replace(/-/g, '') + 'T' + p2(Math.floor(m / 60)) + p2(m % 60) + '00';
@@ -472,14 +472,15 @@ $('lRes').onclick = async () => { const m = $('lMail').value.trim(); if (!/^\S+@
 
 let unsubMie = null, unsubFid = null, FMIE = [], fidOk = false;
 onAuthStateChanged(auth, async u => {
-  utente = u; PROF = null; MIE = []; mieOk = false;
+  utente = u; PROF = null; MIE = []; mieOk = false; profOk = false;
   if (unsubMie) { unsubMie(); unsubMie = null; }
   if (unsubFid) { unsubFid(); unsubFid = null; } FMIE = []; fidOk = false;
   if (u) {
     $('login').hidden = true;
-    try { const d = await getDoc(doc(db, 'saloni', SALONE, 'clienti', u.uid)); if (d.exists()) PROF = d.data(); } catch (e) {}
+    try { const d = await getDoc(doc(db, 'saloni', SALONE, 'clienti', u.uid)); if (d.exists()) PROF = d.data(); profOk = utente === u; } catch (e) {}
     if (!PROF && u.displayName) { const p = u.displayName.split(' '); PROF = { nome: p[0], cogn: p.slice(1).join(' '), tel: '' }; }
     setTimeout(() => { if (PUSH && PROF && PROF.notifiche) attivaPush(false).then(novitaNotifiche); }, 1500);
+    proponiAllAvvio();
     unsubFid = onSnapshot(query(colF, where('uid', '==', u.uid)), s => { FMIE = s.docs.map(d => d.data()).filter(m => !m.annullato); fidOk = true; if (PAG === 'pf') renderFid(); }, () => { fidOk = true; if (PAG === 'pf') renderFid(); });
     unsubMie = onSnapshot(query(colP, where('uid', '==', u.uid)), s => { MIE = s.docs.map(d => d.data()); mieOk = true; sincLocali(); if (PAG === 'pm' || PAG === 'ph') mostraP(PAG); }, () => { mieOk = true; });
   } else if (PAG === 'pm') { STORIA = ['ph']; }
@@ -549,7 +550,7 @@ var LOC = APP && window.Capacitor.Plugins ? window.Capacitor.Plugins.LocalNotifi
 const locAttive = () => !!LOC && !PUSH;
 /* acceso/spento dal gestionale (C.notifiche.attive): si aggiorna da solo quando il titolare cambia l'interruttore */
 window.aggiornaPush = function () {
-  sincLocali();
+  sincLocali(); proponiAllAvvio();
   const on = !!(PLUG && C.notifiche && C.notifiche.attive === true);
   if (on === !!PUSH) return;
   PUSH = on ? PLUG : null;
@@ -619,13 +620,42 @@ if ($('pNot')) $('pNot').onclick = async () => {
   else if (r === 'negato') avvisa('Le notifiche sono bloccate nelle impostazioni del telefono. Per attivarle: ' + (PIATTAFORMA === 'ios' ? 'Impostazioni → Notifiche → ' + C.nome : 'Impostazioni → App → ' + C.nome + ' → Notifiche') + '.');
   else if (r === 'errore') avvisa('Non è stato possibile attivare le notifiche. Riprova più tardi.');
 };
-/* dopo la prima prenotazione: chiedo una volta sola se vuole i promemoria */
-async function proponiNotifiche() {
-  if (!(PUSH || locAttive()) || !utente || (PROF && PROF.notifiche !== undefined)) return;
-  const ok = PUSH ? await dialogo('Vuoi ricevere le notifiche?', 'Ti ricordiamo gli appuntamenti e ti avvisiamo di chiusure, cambi di orario, informazioni di ' + C.nome + ' e punti della Fidelity Card. Puoi cambiare idea quando vuoi dal Profilo.', 'Sì, avvisami', 'No, grazie')
-    : await dialogo('Vuoi un promemoria?', 'Ti avvisiamo con una notifica prima dell’appuntamento. Puoi cambiare idea quando vuoi dal Profilo.', 'Sì, avvisami', 'No, grazie');
-  if (ok) { const r = PUSH ? await attivaPush(true) : await permessoLocali(true); if (r === 'si' && !PUSH) await salvaPref(true); if (r === 'si' && PUSH) await chiediPromo(); if (r === 'si') toast('Perfetto, ti avviseremo'); aggNotifiche(); sincLocali(); }
-  else { try { await setDoc(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, { notifiche: false }), { merge: true }); PROF = Object.assign(PROF || {}, { notifiche: false }); } catch (e) {} aggNotifiche(); }
+/* ---------- domanda sulle notifiche ----------
+   Prima volta: subito dopo l'accesso, o alla prima apertura dell'app di chi non ha mai risposto (non durante una prenotazione).
+   Se risponde "Non ora", la domanda torna una sola volta dopo la sua prossima prenotazione. Il Profilo resta sempre disponibile.
+   notRich = quante volte ha risposto "Non ora" (2 = non chiedere più); chi spegne dal Profilo non viene più richiesto. */
+let domandaAperta = false;
+/* profOk = il profilo del cliente è stato letto (anche se non esiste ancora): senza, non si sa se ha già risposto */
+const puoChiedere = dopoPren => { const p = PROF || {};
+  return !!(PUSH || locAttive()) && !!utente && (profOk || !!PROF)
+    && (p.notifiche === undefined || (dopoPren === true && p.notifiche === false && p.notRich === 1)); };
+async function salvaNonOra(n) {
+  const d = { notifiche: false, notRich: Math.min(2, n) };
+  try { await setDoc(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, d), { merge: true }); PROF = Object.assign(PROF || {}, d); } catch (e) {}
+}
+async function proponiNotifiche(dopoPren) {
+  if (domandaAperta || !puoChiedere(dopoPren)) return;
+  domandaAperta = true;
+  try {
+    const ok = PUSH ? await dialogo('Vuoi ricevere le notifiche?', 'Ti ricordiamo gli appuntamenti e ti avvisiamo se cambiano, oltre a chiusure, cambi di orario, informazioni di ' + C.nome + ' e punti della Fidelity Card. Puoi cambiare idea quando vuoi dal Profilo.', 'Sì, avvisami', 'Non ora')
+      : await dialogo('Vuoi un promemoria?', 'Ti avvisiamo con una notifica prima dei tuoi appuntamenti. Puoi cambiare idea quando vuoi dal Profilo.', 'Sì, avvisami', 'Non ora');
+    const nr = ((PROF && PROF.notRich) || 0) + 1;
+    if (!ok) { await salvaNonOra(nr); return; }
+    const r = PUSH ? await attivaPush(true) : await permessoLocali(true);
+    if (r === 'si') { if (PUSH) await chiediPromo(); else await salvaPref(true); toast('Perfetto, ti avviseremo'); }
+    else if (r === 'negato') { await salvaNonOra(2); avvisa('Le notifiche sono bloccate nelle impostazioni del telefono. Se cambi idea: ' + (PIATTAFORMA === 'ios' ? 'Impostazioni → Notifiche → ' + C.nome : 'Impostazioni → App → ' + C.nome + ' → Notifiche') + ', poi attivale dal Profilo.'); }
+    else if (r === 'no') await salvaNonOra(nr);
+    else if (r === 'errore') avvisa('Non è stato possibile attivare le notifiche. Puoi riprovare dal Profilo.');
+  } finally { domandaAperta = false; aggNotifiche(); sincLocali(); }
+}
+/* all'apertura o dopo l'accesso: solo se non c'è altro aperto e non si sta prenotando */
+let avvioDeb = 0;
+function proponiAllAvvio() {
+  clearTimeout(avvioDeb);
+  avvioDeb = setTimeout(() => {
+    if (!prCfg || /^p[1-5]$/.test(PAG) || ['dlg', 'calq', 'prof', 'login', 'viewer'].some(id => $(id) && !$(id).hidden)) return;
+    proponiNotifiche(false);
+  }, 2500);
 }
 function preparaPush() {
   PUSH.createChannel({ id: 'promemoria', name: 'Promemoria appuntamenti', description: 'Avvisi prima dei tuoi appuntamenti', importance: 4, visibility: 1, vibration: true }).catch(() => {});
