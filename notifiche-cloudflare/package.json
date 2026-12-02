@@ -1,0 +1,8 @@
+{
+  "name": "radix-notifiche",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node prove/prova-logica.js"
+  }
+}

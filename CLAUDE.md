@@ -40,13 +40,12 @@ Un solo repository per negozio, con app dei clienti e gestionale del titolare (R
   `saloni/<APP.salone>`. `seed.js` contiene solo valori di partenza d'esempio e i testi legali standard
   (con segnaposto `{{...}}`). Eurogestion è indicata nei testi legali come responsabile del trattamento:
   è corretto per tutte le app.
-- **Notifiche push**: `functions/` è il programma per Firebase Cloud Functions che le invia (promemoria ogni
-  5 minuti, comunicazioni, punti Fidelity, clienti inattivi alle 10, orario di silenzio con coda in
-  `saloni/<salone>/coda`). Usa `seed.js` (copiato dalla fabbrica) per valori di partenza, testi e saldo punti.
-  Calcoli in `functions/logica.js`, prove con `node functions/prova.js`.
+- **Notifiche push**: `notifiche-cloudflare/` è il programma per Cloudflare (piano gratuito, niente Blaze) che le invia:
+  promemoria, comunicazioni, punti Fidelity, clienti assenti alle 10, orario di silenzio. Leggere il suo `LEGGIMI.md`.
+  Un solo programma serve tutti i saloni (elenco `SALONI`, una chiave Firebase per salone come segreto Cloudflare).
   L'interruttore è nel **gestionale → Notifiche push → "Invio notifiche attivo"** (`notifiche.attive` nel
   documento del negozio): l'app lo legge da Firebase, quindi si accendono **senza aggiornare l'app**.
-  Accenderlo solo dopo aver installato il programma (piano Blaze). Su iPhone serve anche la chiave APNs in Firebase.
+  Accenderlo solo dopo aver installato e provato il programma. Su iPhone serve anche la chiave APNs in Firebase.
 - **Promemoria gratuiti sul telefono** (senza server, senza piano Blaze): finché "Invio notifiche attivo" è spento, l'app Android/iPhone programma
   da sola i promemoria degli appuntamenti del cliente (plugin `@capacitor/local-notifications`, stessi orari/testi/silenzio del gestionale). Si riallineano
   a ogni apertura dell'app: uno spostamento o annullo fatto dal gestionale lo vedono solo allora. Quando si accendono le notifiche del server si
@@ -95,7 +94,6 @@ Un solo repository per negozio, con app dei clienti e gestionale del titolare (R
 | App iPhone | `ios.yml` | Compilazione di verifica non firmata; con i 4 segreti Apple e dal ramo `main` firma e carica su TestFlight. |
 | Google Play | `google-play.yml` | Manuale: `stato`, `carica-test-interno`, `promuovi-produzione`. Se Google non permette l'invio automatico in revisione (modifiche in sospeso in Play Console, es. dopo un ripristino) salva senza inviare: poi in Play Console → Panoramica della pubblicazione → "Invia per la revisione". |
 | Verifica segreti | `verifica-segreti.yml` | Controlla che i segreti ci siano e siano validi, senza cambiare nulla. |
-| Notifiche Firebase | `notifiche-firebase.yml` | `prova` (automatica quando cambia `functions/`, non installa nulla) e `installa` (solo a mano, solo da `main`, solo su richiesta del titolare): installa il programma delle notifiche sul progetto Firebase di `config.js`. |
 | Verifica Firebase | `verifica-firebase.yml` | Controlla la chiave `FIREBASE_SERVICE_ACCOUNT_JSON` e i suoi permessi, senza cambiare nulla. |
 
 ## Segreti GitHub (Settings → Secrets and variables → Actions)
@@ -124,8 +122,8 @@ con lo stesso nome prevale su quello dell'organizzazione). `FIRMA_PASSWORD` rest
    poi "carica-test-interno" / "promuovi-produzione" solo su sua richiesta.
 7. Sito: Settings → Pages → Deploy from a branch → `main` / root (pagine legali per gli store e gestionale).
 8. Apple: quando l'account Apple Developer sarà attivo (guida passo passo, da preparare).
-9. Notifiche (quando le vuole il titolare): piano Blaze sul progetto Firebase con avviso di spesa, segreto
-   `FIREBASE_SERVICE_ACCOUNT_JSON`, fabbrica "Notifiche Firebase" → `installa` (da `main`), poi nel gestionale
+9. Notifiche (quando le vuole il titolare): programma Cloudflare (`notifiche-cloudflare/LEGGIMI.md`: voce in `SALONI`,
+   chiave Firebase del salone come segreto, installazione), poi nel gestionale
    accendere "Invio notifiche attivo". Per gli iPhone: chiave APNs in Firebase → Cloud Messaging.
 
 ## Decisioni prese (valgono per tutte le app)

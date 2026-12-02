@@ -1,0 +1,25 @@
+# Programma delle notifiche push su Cloudflare. Qui niente chiavi: la chiave di Firebase si mette con "wrangler secret put".
+name = "radix-notifiche"
+main = "src/indice.js"
+compatibility_date = "2026-08-01"
+workers_dev = false
+preview_urls = false
+
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true
+
+[vars]
+# "prova" = Firebase controlla il messaggio ma non lo consegna. "vero" = lo consegna.
+INVIO = "prova"
+# un oggetto per salone; "chiave" è il nome del segreto con la chiave Firebase di quel salone
+# esempio: '[{"id":"salone","progetto":"progetto-firebase","salone":"salone","nome":"Nome","chiave":"CHIAVE_SALONE"}]'
+SALONI = '[]'
+
+[[d1_databases]]
+binding = "DB"
+database_name = "radix-notifiche"
+# si scrive qui dopo "wrangler d1 create radix-notifiche --jurisdiction eu" (non è un segreto)
+database_id = "DA-COMPILARE"

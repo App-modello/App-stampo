@@ -1,0 +1,135 @@
+/* Prova completa con dati finti: motore vero di Cloudflare (miniflare), emulatore di Firestore e finta consegna Firebase.
+   Uso: node prove/prova-completa.mjs <cartella node_modules con miniflare ed esbuild> [indirizzo emulatore]  */
+import { createRequire } from 'node:module';
+import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+import * as L from '../src/logica.js';
+const qui = path.dirname(fileURLToPath(import.meta.url)), req = createRequire(path.join(path.resolve(process.argv[2]), 'x.js'));
+const { Miniflare } = req('miniflare'), esbuild = req('esbuild'), EMU = process.argv[3] || 'http://127.0.0.1:8085';
+const PROG = 'demo-notifiche', RAD = `projects/${PROG}/databases/(default)/documents`, SAL = 'saloni/prova';
+let ok = 0, ko = 0; const ctl = (n, v, extra) => { v ? ok++ : ko++; console.log(v ? 'OK ' : 'NO ', n, v ? '' : extra === undefined ? '' : JSON.stringify(extra)); };
+
+/* ---------- Firestore finto (emulatore) ---------- */
+const val = v => v === null ? { nullValue: null } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { mapValue: { fields: campi(v) } };
+const campi = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, val(v)]));
+const H = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
+async function scrivi(l) { for (let i = 0; i < l.length; i += 200) { const r = await fetch(`${EMU}/v1/${RAD}:commit`, { method: 'POST', headers: H, body: JSON.stringify({ writes: l.slice(i, i + 200).map(([p, d, solo]) => ({ update: { name: `${RAD}/${p}`, fields: campi(d) }, ...(solo ? { updateMask: { fieldPaths: Object.keys(d) } } : {}) })) }) }); if (!r.ok) throw new Error(await r.text()); } }
+const togli = p => fetch(`${EMU}/v1/${RAD}/${p}`, { method: 'DELETE', headers: H });
+const leggi = async p => (await (await fetch(`${EMU}/v1/${RAD}/${p}`, { headers: H })).json()).fields;
+
+/* ---------- Firebase Cloud Messaging finto + conta delle chiamate ---------- */
+let inviati = [], chiamate = 0, maxChiamate = 0, adesso = 0, guasti = {}, pesoMax = 0;
+const corpo = q => new Promise(r => { const l = []; q.on('data', d => l.push(d)); q.on('end', () => r(Buffer.concat(l).toString())); });
+const fcm = http.createServer(async (q, r) => {
+  chiamate++; const b = JSON.parse(await corpo(q)), t = b.message.token; r.setHeader('Content-Type', 'application/json');
+  if (t.startsWith('scaduto')) { r.statusCode = 404; return r.end('{"error":{"code":404,"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}'); }
+  if (guasti[t] > 0) { guasti[t]--; r.statusCode = 503; return r.end('{}'); }
+  inviati.push({ t, ora: adesso, titolo: b.message.notification.title, corpo: b.message.notification.body, pagina: b.message.data.pagina, canale: b.message.android.notification.channel_id, prova: b.validate_only, tag: b.message.android.notification.tag, ttl: b.message.android.ttl });
+  r.end('{"name":"x"}');
+}).listen(0, '127.0.0.1');
+/* passaggio verso l'emulatore, per contare le chiamate e controllare che non si scarichino le foto */
+const pass = http.createServer(async (q, r) => {
+  chiamate++; const b = await corpo(q);
+  const x = await fetch(EMU + q.url, { method: q.method, headers: H, body: b || undefined }), t = await x.text();
+  pesoMax = Math.max(pesoMax, t.length); if (t.includes('FOTOFINTA')) ctl('foto scaricate per errore', false);
+  r.statusCode = x.status; r.setHeader('Content-Type', 'application/json'); r.end(t);
+}).listen(0, '127.0.0.1');
+await new Promise(r => setTimeout(r, 300));
+
+const codice = esbuild.buildSync({ entryPoints: [path.join(qui, '../src/indice.js')], bundle: true, format: 'esm', write: false }).outputFiles[0].text;
+let limiti = [], uscite = [];
+const mf = new Miniflare({ modules: true, script: codice, compatibilityDate: '2026-08-01', d1Databases: ['DB'],
+  bindings: { INVIO: 'vero', PROVA_FIRESTORE: 'http://127.0.0.1:' + pass.address().port, PROVA_FCM: 'http://127.0.0.1:' + fcm.address().port, SALONI: JSON.stringify([{ id: 'prova', progetto: PROG, salone: 'prova', nome: 'Salone' }]) },
+  handleRuntimeStdio: (o, e) => { const f = d => String(d).split('\n').forEach(x => { const m = x.match(/\{.*\}/); if (!m) return; try { const j = JSON.parse(m[0]); if (j.ev === 'limiti') limiti.push(j); else uscite.push(j); } catch {} }); o.on('data', f); e.on('data', f); } });
+const DB = await mf.getD1Database('DB');
+for (const s of fs.readFileSync(path.join(qui, '../schema.sql'), 'utf8').replace(/^--.*$/gm, '').split(';').map(x => x.trim().replace(/\s+/g, ' ')).filter(Boolean)) await DB.prepare(s).run();
+const W = await mf.getWorker();
+const giro = async t => { adesso = t; chiamate = 0; const r = await W.scheduled({ scheduledTime: new Date(t), cron: '* * * * *' }); maxChiamate = Math.max(maxChiamate, chiamate); return r; };
+const I = L.istante, vai = async (da, a) => { for (let t = da; t <= a; t += 60000) await giro(t); };
+const di = (t, f) => inviati.filter(x => x.t === t && (!f || f(x)));
+const conti = async () => JSON.parse((await DB.prepare("SELECT v FROM stato WHERE k='conti'").first('v')) || '{}');
+
+/* ---------- dati finti ---------- */
+const G = '2026-12-10', D1 = '2026-12-11', inizio = I(G, 480), vecchia = inizio - 20 * 864e5;
+await fetch(`${EMU}/emulator/v1/projects/${PROG}/databases/(default)/documents`, { method: 'DELETE' });
+const notifiche = { attive: false, promemoria: [{ id: 'r24', attivo: true, prima: 1440, titolo: 'Promemoria appuntamento', testo: 'Ciao {{nome}}, ti aspettiamo {{quando}} da {{salone}} per {{servizi}} con {{operatore}}.' }, { id: 'r1', attivo: true, prima: 60, titolo: 'Ci vediamo tra poco', testo: 'Alle {{ora}} da {{salone}}.' }],
+  comunicazioni: true, punti: { attivo: true, testo: 'Hai ricevuto {{punti}} punti! Ora ne hai {{saldo}}.' }, inattivi: { attivo: true, giorni: 45, testo: 'Ciao {{nome}}, ci manchi!' }, silenzio: { da: '21:00', a: '08:00' } };
+const salone = { nome: 'Salone Prova', notifiche, cover: 'FOTOFINTA' + 'x'.repeat(50000) };
+const dopoAcceso = inizio + 10 * 60000, cli = [];
+for (let i = 0; i < 320; i++) cli.push([`${SAL}/clienti/c${i}`, { nome: 'Nome' + i, notifiche: true, foto: 'FOTOFINTA' + 'x'.repeat(3000), dispositivi: [{ token: 't' + i, os: 'android', agg: dopoAcceso }] }]);
+cli[3][1].dispositivi[0].agg = vecchia;                                             /* registrato prima dell'accensione */
+cli[4][1].dispositivi.push({ token: 'scaduto4', os: 'ios', agg: dopoAcceso });      /* un telefono non più valido */
+cli[5][1].notifiche = false;
+for (let i = 0; i < 30; i++) cli.push([`${SAL}/clienti/n${i}`, { nome: 'No' + i, notifiche: false, foto: 'FOTOFINTA' }]);
+const pren = (id, uid, data, ini, x) => [`${SAL}/prenotazioni/${id}`, { id, uid, data, ini, fine: ini + 30, stato: 'ok', nome: uid.replace('c', 'Nome'), staffNome: 'Simone', servizi: [{ nome: 'Taglio', prezzo: 20 }, { nome: 'Piega' }], creata: vecchia, ...x }];
+const base = [pren('A', 'c1', D1, 600), pren('B', 'c2', G, 660), pren('C', 'c6', G, 670, { stato: 'annullata' }), pren('D', 'manuale', G, 675), pren('E', 'c3', G, 665), pren('F', 'c4', G, 690), pren('N', 'c5', G, 690),
+  pren('H', 'c7', D1, 540, { creata: I(G, 620) }), pren('M', 'c8', D1, 720), pren('P', 'c9', G, 780),
+  pren('V1', 'c20', '2026-10-27', 600), pren('V2', 'c21', '2026-10-27', 600), pren('V3', 'c22', '2026-10-27', 600), pren('V4', 'c21', '2026-11-20', 600), pren('V5', 'c22', '2026-12-20', 600), pren('V6', 'c23', '2026-10-27', 630, { presenza: 'no' }), pren('V7', 'c24', '2026-10-26', 600)];
+await scrivi([[SAL, salone], ...cli, ...base, [`${SAL}/avvisi/vecchia`, { id: 'vecchia', titolo: 'Vecchia', testo: 'x', creato: vecchia, scade: inizio + 9e9 }], [`${SAL}/punti/pv`, { id: 'pv', uid: 'c10', punti: 30, data: '2026-11-01', ts: 1, agg: vecchia }]]);
+
+/* 1. interruttore spento: non parte niente */
+await vai(inizio, inizio + 9 * 60000);
+ctl('spento: nessun messaggio e 2 sole letture in 10 minuti', inviati.length === 0 && (await conti()).letture === 2, await conti());
+/* 2. acceso alle 08:10 */
+await scrivi([[SAL, { notifiche: { ...notifiche, attive: true } }, true]]);
+await vai(inizio + 10 * 60000, I(G, 615));
+const f = L.roma;
+ctl('promemoria 24 ore prima, testo giusto', di('t1').length === 1 && di('t1')[0].corpo === 'Ciao Nome1, ti aspettiamo domani alle 10:00 da Salone Prova per Taglio, Piega con Simone.' && di('t1')[0].pagina === 'pm' && di('t1')[0].canale === 'promemoria', di('t1'));
+ctl('arriva entro 3 minuti dall’orario', di('t1')[0] && di('t1')[0].ora - I(G, 600) <= 180000 && di('t1')[0].ora >= I(G, 600));
+ctl('promemoria 1 ora prima', di('t2').length === 1 && di('t2')[0].corpo === 'Alle 11:00 da Salone Prova.', di('t2'));
+ctl('annullato, manuale, notifiche spente, telefono di prima: niente', !di('t6').length && !di('t3').length && !di('t5').length);
+ctl('niente comunicazioni e punti vecchi', !inviati.some(x => x.titolo === 'Vecchia' || /punti/.test(x.corpo)));
+ctl('il promemoria scade all’inizio dell’appuntamento', /^\d+s$/.test(di('t2')[0] && di('t2')[0].ttl) && parseInt(di('t2')[0].ttl) <= 3600);
+await scrivi([pren('R', 'c11', G, 755)]);
+/* richiamo assenti (ultima visita 26/10 = 45 giorni fa) */
+ctl('richiamo: solo chi manca da 45 giorni esatti', di('t24', x => /ci manchi/.test(x.corpo)).length === 1 && !inviati.some(x => /ci manchi/.test(x.corpo) && x.t !== 't24'), inviati.filter(x => /ci manchi/.test(x.corpo)));
+await vai(I(G, 616), I(G, 655));
+ctl('telefono non più valido tolto, l’altro resta e riceve', di('t4').length === 1 && (await leggi(`${SAL}/clienti/c4`)).dispositivi.arrayValue.values.length === 1 && (await leggi(`${SAL}/clienti/c4`)).foto);
+/* 3. appuntamento spostato dopo il promemoria */
+await vai(I(G, 656), I(G, 719));
+await scrivi([[`${SAL}/prenotazioni/A`, { data: '2026-12-12', ini: 615 }, true]]);
+/* 4. comunicazione alle 12:00 a 319 clienti, con un promemoria nel mezzo e due giri insieme */
+guasti = { t100: 1, t101: 2 };
+await scrivi([[`${SAL}/avvisi/n1`, { id: 'n1', titolo: 'Novità', testo: 'Nuovo servizio', creato: I(G, 720), scade: I(G, 2880) }]]);
+await giro(I(G, 721)); await Promise.all([giro(I(G, 722)), giro(I(G, 722))]);
+await vai(I(G, 723), I(G, 760));
+const n1 = inviati.filter(x => x.titolo === 'Novità');
+ctl('comunicazione a tutti i 319 con notifiche attive, una volta sola', n1.length === 319 && new Set(n1.map(x => x.t)).size === 319, n1.length);
+ctl('anche ai telefoni registrati prima e dopo un guasto di Firebase', ['t3', 't100', 't101'].every(t => n1.some(x => x.t === t)));
+const prim = Math.min(...n1.map(x => x.ora)), ult = Math.max(...n1.filter(x => !['t100', 't101'].includes(x.t)).map(x => x.ora));
+console.log('    primo telefono dopo', (prim - I(G, 720)) / 60000, 'min, ultimo dopo', (ult - I(G, 720)) / 60000, 'min');
+ctl('promemoria delle 12:00 (appuntamento 13:00) non aspetta la comunicazione', di('t9', x => /13:00/.test(x.corpo)).length === 1 && di('t9', x => /13:00/.test(x.corpo))[0].ora <= I(G, 724), di('t9'));
+/* 5. punti: 20 ricevuti + 30 di prima; un altro annullato subito */
+await scrivi([[`${SAL}/punti/p1`, { id: 'p1', uid: 'c10', punti: 20, data: G, ts: I(G, 761), agg: I(G, 761) }], [`${SAL}/punti/p2`, { id: 'p2', uid: 'c12', punti: 0, annullato: true, data: G, ts: 1, agg: I(G, 761) }], [`${SAL}/punti/p3`, { id: 'p3', uid: 'c13', punti: -50, data: G, ts: 1, agg: I(G, 761) }]]);
+await vai(I(G, 761), I(G, 775));
+ctl('punti con saldo', di('t10', x => /punti/.test(x.corpo)).length === 1 && di('t10', x => /punti/.test(x.corpo))[0].corpo === 'Hai ricevuto 20 punti! Ora ne hai 50.', di('t10'));
+ctl('punti annullati o premi ritirati: niente', !di('t12', x => /punti/.test(x.corpo)).length && !di('t13', x => /punti/.test(x.corpo)).length);
+await scrivi([[`${SAL}/punti/p1`, { agg: I(G, 780) }, true]]); await vai(I(G, 780), I(G, 800));
+ctl('punti modificati: nessun secondo avviso', di('t10', x => /punti/.test(x.corpo)).length === 1);
+/* 6. silenzio dalle 21: una resta, una viene cancellata prima delle 8 */
+await vai(I(G, 801), I(G, 1319)); const prima22 = inviati.length;
+await scrivi([[`${SAL}/avvisi/n2`, { id: 'n2', titolo: 'Notte', testo: 'x', creato: I(G, 1320), scade: I(G, 5000) }], [`${SAL}/avvisi/n3`, { id: 'n3', titolo: 'Cancellata', testo: 'x', creato: I(G, 1320), scade: I(G, 5000) }]]);
+await vai(I(G, 1320), I(G, 1439)); await togli(`${SAL}/avvisi/n3`); await vai(I(D1, 0), I(D1, 479));
+ctl('nel silenzio non parte nessuna comunicazione', !inviati.some(x => x.titolo === 'Notte'));
+await vai(I(D1, 480), I(D1, 500));
+ctl('alle 8 parte a tutti; quella cancellata no', inviati.filter(x => x.titolo === 'Notte').length === 319 && !inviati.some(x => x.titolo === 'Cancellata') && inviati.find(x => x.titolo === 'Notte').ora >= I(D1, 480), inviati.filter(x => x.titolo === 'Notte').length);
+ctl('prenotazione fatta dopo: niente "24 ore", sì "1 ora"', di('t7', x => /Nome7/.test(x.corpo)).length === 0 && di('t7', x => /09:00/.test(x.corpo)).length === 1, di('t7'));
+await vai(I(D1, 501), I(D1, 620));
+ctl('appuntamento spostato: nuovo promemoria per la data nuova, niente per la vecchia', di('t1', x => /domani alle 10:15/.test(x.corpo)).length === 1 && !di('t1', x => /Alle 10:00/.test(x.corpo)).length, di('t1'));
+const c1 = await conti();
+/* 7. Cloudflare fermo 40 minuti: recupera */
+await scrivi([pren('Z', 'c14', D1, 720)]); await vai(I(D1, 680), I(D1, 690));
+ctl('dopo una pausa recupera i promemoria ancora utili', di('t14', x => /Alle 12:00/.test(x.corpo)).length === 1, di('t14'));
+/* 8. spento: coda svuotata */
+await scrivi([[`${SAL}/avvisi/n4`, { id: 'n4', titolo: 'Interrotta', testo: 'x', creato: I(D1, 691), scade: I(D1, 5000) }]]); await vai(I(D1, 691), I(D1, 697));
+await scrivi([[SAL, { notifiche: { ...notifiche, attive: false } }, true]]); await vai(I(D1, 698), I(D1, 705)); const q1 = inviati.length; await vai(I(D1, 706), I(D1, 730));
+ctl('spento di nuovo: entro 5 minuti si ferma tutto e la coda è vuota', inviati.length === q1 && (await DB.prepare('SELECT count(*) n FROM coda').first('n')) === 0);
+ctl('nessun doppione in tutta la prova', new Set(inviati.map(x => x.t + x.tag)).size === inviati.length, inviati.length - new Set(inviati.map(x => x.t + x.tag)).size);
+ctl('nella memoria di Cloudflare non restano testi di messaggi', (await DB.prepare('SELECT count(*) n FROM coda').first('n')) === 0);
+const errori = uscite.filter(x => x.ev === 'errore' && !/notifica/.test(x.passo));
+ctl('nessun errore del programma', errori.length === 0, errori.slice(0, 3));
+console.log('    chiamate a Google in un giro, massimo:', maxChiamate, '| ricerche nella memoria in un giro, massimo:', Math.max(0, ...limiti.map(x => x.query)), '| risposta più pesante:', Math.round(pesoMax / 1024), 'KB');
+ctl('dentro i limiti gratuiti (50 chiamate + ricerche per giro)', limiti.length > 100 && Math.max(...limiti.map(x => x.chiamate + x.query)) <= 50, Math.max(...limiti.map(x => x.chiamate + x.query)));
+console.log('    letture Firebase dalle 0:00 alle 10:20 del secondo giorno:', c1.letture, '| conti:', JSON.stringify(c1));
+console.log('riuscite', ok, 'fallite', ko);
+if (process.argv[4] === 'cpu') { await new Promise(r => setTimeout(r, 5000)); }
+await mf.dispose(); fcm.close(); pass.close(); process.exit(ko ? 1 : 0);
