@@ -238,8 +238,10 @@ function vAgenda() {
       const bl = BK.find(x => x.data === giorno && x.staff === s.id && x.tipo === 'blocco' && x.ini === m);
       righe += `<div class="riga" style="top:${(m - ini) * px}px;height:${10 * px}px"><button class="piu" data-piu="${m}" aria-label="Nuovo alle ${hm(m)}">+</button><button class="blk${bl ? ' on' : ''}" data-blk="${m}" aria-label="${bl ? 'Sblocca' : 'Blocca'} ${hm(m)}" title="${bl ? 'Sblocca' : 'Blocca'} la fascia">⦸</button></div>`;
     }
-    const ev = L.filter(b => b.staff === s.id).map(b => { const o = origine(b);
-      return `<button class="ev${b.uid === 'manuale' ? ' man' : ''}" data-b="${b.id}" style="top:${(b.ini - ini) * px + 1}px;height:${Math.max(22, b.dur * px - 2)}px"><span class="eh"><b>${hm(b.ini)}–${hm(b.fine)}</b><i title="${o[1]}">${o[0]}</i></span><b class="en">${esc(b.nome)} ${esc(b.cogn || '')}</b><small>${esc(b.servizi.map(x => x.nome).join(', '))}</small></button>`; }).join('');
+    /* appuntamenti corti: riquadro compatto (senza riga divisoria) o, se ancora più basso, nome e servizi su una riga sola */
+    const ev = L.filter(b => b.staff === s.id).map(b => { const o = origine(b), alt = Math.max(22, b.dur * px - 2), sv = esc(b.servizi.map(x => x.nome).join(', ')), chi = `${esc(b.nome)} ${esc(b.cogn || '')}`;
+      const forma = alt < (agOp === 'tutti' ? 40 : 60) ? ' mini' : alt < (agOp === 'tutti' ? 55 : 100) ? ' corto' : '';
+      return `<button class="ev${b.uid === 'manuale' ? ' man' : ''}${forma}" data-b="${b.id}" title="${hm(b.ini)}–${hm(b.fine)} · ${chi} · ${sv}" style="top:${(b.ini - ini) * px + 1}px;height:${alt}px"><span class="eh"><b>${hm(b.ini)}–${hm(b.fine)}</b><i title="${o[1]}">${o[0]}</i></span>${forma === ' mini' ? `<span class="en1"><b>${chi}</b> · ${sv}</span>` : `<b class="en">${chi}</b><small>${sv}</small>`}</button>`; }).join('');
     g += `<div class="col${agOp !== 'tutti' ? ' singolo' : ''}" style="height:${h}px;background-size:100% ${(agOp === 'tutti' ? 60 : 10) * px}px;background-position:0 ${((Math.ceil(ini / 60) * 60) - ini) * px}px">${sfondo}${righe}${ev}</div>`;
   });
   const sel = C.staff.find(s => s.id === agOp);
