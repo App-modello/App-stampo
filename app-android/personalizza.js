@@ -46,6 +46,9 @@ cambia('app-android/ios/App/App/Info.plist', [[/(<key>CFBundleDisplayName<\/key>
 const manF = path.join(radice, 'manifest.webmanifest'), man = JSON.parse(fs.readFileSync(manF, 'utf8'));
 Object.assign(man, { id: A.salone + '-prenota', name: A.nome + ' – Prenota', short_name: A.nome, description: A.descrizione, theme_color: A.coloreTema });
 fs.writeFileSync(manF, JSON.stringify(man, null, 2) + '\n');
+/* gestionale installabile come app: stesso nome del negozio */
+const manG = path.join(radice, 'gestionale', 'manifest.webmanifest');
+if (fs.existsSync(manG)) { const g = JSON.parse(fs.readFileSync(manG, 'utf8')); Object.assign(g, { id: A.salone + '-gestione', name: A.nome + ' – Gestione' }); fs.writeFileSync(manG, JSON.stringify(g, null, 2) + '\n'); }
 cambia('index.html', [
   [/<title>[^<]*<\/title>/, () => `<title>${xml(A.nome)} – Prenota</title>`],
   [/(<meta name="description" content=")[^"]*(">)/, (_, a, b) => a + attr(A.descrizione) + b],
