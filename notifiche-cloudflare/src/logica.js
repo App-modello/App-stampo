@@ -51,11 +51,18 @@ export function minutiDovuti(prima, da, a) {
 
 /* saldo Fidelity: uguale a FID.saldo di seed.js */
 const piuMesi = (k, m) => { const d = new Date(k + 'T12:00:00Z'); d.setUTCMonth(d.getUTCMonth() + m); return d.toISOString().slice(0, 10); };
-export function saldo(movs, validitaMesi, oggi) {
-  const mesi = validitaMesi || 12, L = movs.slice().sort((a, b) => (a.data + (a.punti < 0 ? 1 : 0) + (a.ts || 0)).localeCompare(b.data + (b.punti < 0 ? 1 : 0) + (b.ts || 0)));
+/* scadenza: f = numero di mesi (vecchio modo) oppure { scadenzaTipo, validitaMesi, scadenzaMese } come in seed.js */
+export function scadDi(data, f) {
+  const c = typeof f === 'object' && f ? f : { validitaMesi: f };
+  if (c.scadenzaTipo !== 'anno') return piuMesi(data, c.validitaMesi || 12);
+  const n = Number(c.scadenzaMese), m = n >= 0 && n <= 12 ? Math.floor(n) : 3, a = Number(String(data).slice(0, 4)) + 1;
+  return m === 12 ? (a + 1) + '-01-01' : a + '-' + String(m + 1).padStart(2, '0') + '-01';
+}
+export function saldo(movs, f, oggi) {
+  const L = movs.slice().sort((a, b) => (a.data + (a.punti < 0 ? 1 : 0) + (a.ts || 0)).localeCompare(b.data + (b.punti < 0 ? 1 : 0) + (b.ts || 0)));
   const cred = [];
   for (const m of L) {
-    if (m.punti > 0) cred.push({ scad: piuMesi(m.data, mesi), resto: m.punti });
+    if (m.punti > 0) cred.push({ scad: scadDi(m.data, f), resto: m.punti });
     else if (m.punti < 0) { let da = -m.punti; for (const c of cred) { if (c.scad <= m.data || !c.resto) continue; const x = Math.min(c.resto, da); c.resto -= x; da -= x; if (!da) break; } }
   }
   return cred.filter(c => c.scad > oggi).reduce((a, c) => a + c.resto, 0);

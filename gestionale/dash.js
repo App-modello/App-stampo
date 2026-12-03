@@ -183,7 +183,7 @@ function valida(d) {
     if (n.inattivi && n.inattivi.attivo && !(n.inattivi.giorni >= 15)) return 'Notifiche: i clienti inattivi vanno cercati dopo almeno 15 giorni.';
     if (n.cambi && n.cambi.attivo && ['annullato', 'spostato'].some(k => !String((n.cambi[k] || {}).testo || '').trim())) return 'Notifiche: scrivi il messaggio per gli appuntamenti annullati e spostati.'; }
   if (d.fidelity) { const f = d.fidelity;
-    if (!(f.validitaMesi >= 1)) return 'Fidelity Card: i punti devono valere almeno 1 mese.';
+    if (f.scadenzaTipo === 'anno' ? !(f.scadenzaMese >= 0 && f.scadenzaMese <= 12) : !(f.validitaMesi >= 1)) return 'Fidelity Card: controlla la scadenza dei punti.';
     if (f.scaglioni.some(x => !(x.da >= 0) || !(x.punti >= 0))) return 'Fidelity Card: controlla gli scaglioni (importi e punti).';
     if (f.bonus.some(x => !String(x.nome).trim() || !(x.punti >= 0))) return 'Fidelity Card: ogni bonus deve avere nome e punti.';
     if (f.premi.some(x => !String(x.nome).trim() || !(x.punti >= 1))) return 'Fidelity Card: ogni premio deve avere nome e punti.';
@@ -914,7 +914,10 @@ function fImpostazioni() {
   const f = fidD(), riga = (k, i, campi) => `<div class="frow">${campi}<button class="ib no" data-fdelr="${k}|${i}" title="Elimina">✕</button></div>`;
   f.scaglioni.sort((a, b) => a.da - b.da);
   $('fCorpo').innerHTML = `<div class="card"><label class="sw"><input type="checkbox" data-k="fidelity.attiva" ${f.attiva ? 'checked' : ''}> Fidelity Card attiva (i clienti la vedono nell’app)</label>
-     <label style="max-width:260px;margin-top:12px">I punti scadono dopo (mesi)<input type="number" min="1" max="60" data-k="fidelity.validitaMesi" data-n value="${f.validitaMesi}"></label></div>
+     <div class="grid2" style="margin-top:12px;max-width:640px"><label>Scadenza dei punti<select id="fScTipo"><option value="mesi"${f.scadenzaTipo !== 'anno' ? ' selected' : ''}>Dopo un numero di mesi da quando vengono assegnati</option><option value="anno"${f.scadenzaTipo === 'anno' ? ' selected' : ''}>Tutti insieme: i punti dell’anno valgono fino al mese scelto</option></select></label>
+     ${f.scadenzaTipo === 'anno' ? `<label>Valgono fino a<select id="fScMese">${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(m => `<option value="${m}"${Number(f.scadenzaMese ?? 3) === m ? ' selected' : ''}>${m === 0 ? '31 dicembre dello stesso anno' : window.FID.fineMeseTxt(m) + ' dell’anno dopo'}</option>`).join('')}</select></label>`
+       : `<label>I punti scadono dopo (mesi)<input type="number" min="1" max="60" data-k="fidelity.validitaMesi" data-n value="${f.validitaMesi}"></label>`}</div>
+     <p class="hint" style="margin-top:8px">${esc(window.FID.fraseScadenza(f))}. Il regolamento nell’app si aggiorna da solo.</p></div>
    <div class="card"><h3 style="margin:0 0 4px">Punti per appuntamento</h3><p class="hint">Da quale importo speso si prendono quanti punti. Un servizio gratuito (0 €) non dà punti.</p>
      <div class="fhead"><span>Da € in su</span><span>Punti</span><span></span></div>
      ${f.scaglioni.map((s, i) => riga('scaglioni', i, `<input type="number" min="0" step="0.01" data-k="fidelity.scaglioni.${i}.da" data-n value="${s.da}"><input type="number" min="0" data-k="fidelity.scaglioni.${i}.punti" data-n value="${s.punti}">`)).join('')}
@@ -929,6 +932,8 @@ function fImpostazioni() {
      <button class="bt sm" data-fadd="premi">+ Aggiungi premio</button></div>`;
   $('fCorpo').querySelectorAll('.frow').forEach(r => r.classList.add(r.querySelectorAll('input').length === 4 ? 'b' : 'x'));
   leggi($('fCorpo'));
+  $('fScTipo').onchange = e => { f.scadenzaTipo = e.target.value; if (!(Number(f.scadenzaMese) >= 0)) f.scadenzaMese = 3; if (!(f.validitaMesi >= 1)) f.validitaMesi = 12; segna(); fImpostazioni(); };
+  if ($('fScMese')) $('fScMese').onchange = e => { f.scadenzaMese = Number(e.target.value); segna(); fImpostazioni(); };
   $('fCorpo').querySelectorAll('[data-fadd]').forEach(b => b.onclick = () => {
     const k = b.dataset.fadd, l = f[k];
     if (k === 'scaglioni') l.push({ da: (l.length ? l[l.length - 1].da : 0) + 10, punti: (l.length ? l[l.length - 1].punti : 0) + 5 });
@@ -942,7 +947,7 @@ function fImpostazioni() {
 /* --- Regolamento: testo libero, le liste si aggiornano da sole --- */
 function fRegolamento() {
   const f = fidD(), testo = f.regolamento || window.APP_SEED.regolamentoFid;
-  $('fCorpo').innerHTML = `<p class="hint">È il regolamento che i clienti leggono nell’app. Scrivi <b>## </b> all’inizio di una riga per un titolo, <b>- </b> per un punto dell’elenco, <b>*testo*</b> per il corsivo. <b>{{scaglioni}}</b>, <b>{{bonus}}</b> e <b>{{premi}}</b> diventano da soli gli elenchi impostati in Impostazioni; <b>{{validita}}</b> la durata dei punti, <b>{{nome}}</b> il nome del salone.</p>
+  $('fCorpo').innerHTML = `<p class="hint">È il regolamento che i clienti leggono nell’app. Scrivi <b>## </b> all’inizio di una riga per un titolo, <b>- </b> per un punto dell’elenco, <b>*testo*</b> per il corsivo. <b>{{scaglioni}}</b>, <b>{{bonus}}</b> e <b>{{premi}}</b> diventano da soli gli elenchi impostati in Impostazioni; <b>{{scadenzaPunti}}</b> la frase sulla scadenza dei punti (segue la scelta in Impostazioni), <b>{{validita}}</b> solo la durata, <b>{{nome}}</b> il nome del salone.</p>
    <div class="grid2"><div><textarea id="fReg" style="min-height:460px;width:100%">${esc(testo)}</textarea><button class="bt sm" id="fStd" style="margin-top:6px">Ripristina il testo standard</button></div>
    <div class="card legale" id="fAnt" style="max-height:520px;overflow:auto"></div></div>`;
   const ant = () => { $('fAnt').innerHTML = window.FID.html(Object.assign({}, f, { regolamento: $('fReg').value }), D, esc); };

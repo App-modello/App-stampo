@@ -69,9 +69,10 @@ export class Giro {
   /* ---------- impostazioni del gestionale (rilette ogni 5 minuti) ---------- */
   async impostazioni() {
     if (!this.st.imp || this.ora - this.num('impLette') >= 5 * MIN) {
-      const d = await this.g.documento(this.sal, ['nome', 'notifiche', 'fidelity.validitaMesi']);
+      const d = await this.g.documento(this.sal, ['nome', 'notifiche', 'fidelity.validitaMesi', 'fidelity.scadenzaTipo', 'fidelity.scadenzaMese']);
       if (!d) throw new Error('documento del salone non trovato');
-      this.st.imp = JSON.stringify({ nome: d.nome || this.conf.nome || '', notifiche: d.notifiche || {}, mesi: (d.fidelity || {}).validitaMesi || 12 });
+      const fi = d.fidelity || {};
+      this.st.imp = JSON.stringify({ nome: d.nome || this.conf.nome || '', notifiche: d.notifiche || {}, mesi: { validitaMesi: fi.validitaMesi || 12, scadenzaTipo: fi.scadenzaTipo || 'mesi', scadenzaMese: fi.scadenzaMese } });
       this.st.impPrima = this.st.impLette || String(this.ora); this.st.impLette = String(this.ora);
     }
     const i = JSON.parse(this.st.imp);

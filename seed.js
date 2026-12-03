@@ -200,7 +200,12 @@ window.compilaLegale = (testo, c) => {
 /* ---------- FIDELITY CARD: regole di partenza (si cambiano dalla dashboard → Fidelity Card → Impostazioni) ---------- */
 window.APP_SEED.fidelity = {
   attiva: true,
+  /* scadenza dei punti: 'mesi' = validi validitaMesi mesi dall'accredito;
+     'anno' = i punti di un anno (1 gennaio - 31 dicembre) valgono fino alla fine del mese scelto dell'anno dopo
+     (scadenzaMese: 0 = 31 dicembre dello stesso anno, 1 = gennaio dell'anno dopo … 12 = dicembre dell'anno dopo) */
+  scadenzaTipo: 'mesi',
   validitaMesi: 12,
+  scadenzaMese: 3,
   /* punti per appuntamento in base alla spesa: da quell'importo in su (fino allo scaglione dopo) */
   scaglioni: [{ da: 0, punti: 5 }, { da: 15, punti: 10 }, { da: 25, punti: 15 }, { da: 35, punti: 20 }, { da: 50, punti: 25 }, { da: 70, punti: 30 }],
   /* maxMese 0 = senza limite */
@@ -228,7 +233,7 @@ Ogni appuntamento genera punti in base alla spesa effettuata, sia per i servizi 
 ## Catalogo premi
 {{premi}}
 ## Regole generali
-I punti sono validi {{validita}} dall'accredito, non sono trasferibili né convertibili in denaro. Ogni premio riscattato comporta la sottrazione dei punti necessari.
+{{scadenzaPunti}}, non sono trasferibili né convertibili in denaro. Ogni premio riscattato comporta la sottrazione dei punti necessari.
 I premi sono riscattabili esclusivamente in salone, previa disponibilità. I servizi gratuiti non generano punti. I bonus sono cumulabili nel rispetto delle condizioni indicate.
 Per informazioni o assistenza, rivolgiti al nostro staff.
 ## {{nome}}
@@ -240,12 +245,28 @@ window.FID = (() => {
   /* punti di un appuntamento in base all'importo speso (0 € = servizio gratuito = 0 punti) */
   const puntiPer = (importo, f) => { if (!(importo > 0)) return 0; let p = 0; ordina(f).forEach(s => { if (importo >= s.da) p = s.punti; }); return p; };
   const piuMesi = (k, m) => { const d = new Date(k + 'T12:00'); d.setMonth(d.getMonth() + m); const p = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()); };
-  /* saldo con scadenza: i punti guadagnati scadono dopo N mesi; i premi consumano prima i punti più vecchi */
+  /* giorno in cui i punti accreditati in una data non valgono più (primo giorno dopo la scadenza) */
+  const annuale = f => f.scadenzaTipo === 'anno';
+  const meseFine = f => { const m = Number(f.scadenzaMese); return m >= 0 && m <= 12 ? Math.floor(m) : 3; };
+  const scadDi = (data, f) => {
+    if (!annuale(f)) return piuMesi(data, f.validitaMesi || 12);
+    const a = Number(String(data).slice(0, 4)) + 1, m = meseFine(f), p = n => String(n).padStart(2, '0');
+    return m === 12 ? (a + 1) + '-01-01' : a + '-' + p(m + 1) + '-01';
+  };
+  const MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+  const GG = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  /* fino a quando valgono i punti, in parole (anno = scadenza annuale) */
+  const fineMeseTxt = m => m === 2 ? 'termine di febbraio' : GG[m - 1] + ' ' + MESI[m - 1];
+  const validitaTxt = f => !annuale(f) ? (f.validitaMesi || 12) + ' mesi' : meseFine(f) === 0 ? 'fino al 31 dicembre dello stesso anno' : 'fino al ' + fineMeseTxt(meseFine(f)) + ' dell’anno successivo';
+  const fraseScadenza = f => !annuale(f) ? 'I punti sono validi ' + (f.validitaMesi || 12) + ' mesi dall’accredito'
+    : meseFine(f) === 0 ? 'I punti valgono fino al 31 dicembre dell’anno in cui sono stati accumulati'
+    : 'I punti accumulati in un anno (dal 1° gennaio al 31 dicembre) sono validi fino al ' + fineMeseTxt(meseFine(f)) + ' dell’anno successivo';
+  /* saldo con scadenza: i punti guadagnati scadono (dopo N mesi o alla scadenza annuale); i premi consumano prima i punti più vecchi */
   const saldo = (movs, f, oggi) => {
-    const mesi = f.validitaMesi || 12, L = movs.slice().sort((a, b) => (a.data + (a.punti < 0 ? 1 : 0) + (a.ts || 0)).localeCompare(b.data + (b.punti < 0 ? 1 : 0) + (b.ts || 0)));
+    const L = movs.slice().sort((a, b) => (a.data + (a.punti < 0 ? 1 : 0) + (a.ts || 0)).localeCompare(b.data + (b.punti < 0 ? 1 : 0) + (b.ts || 0)));
     const cred = [];
     L.forEach(m => {
-      if (m.punti > 0) cred.push({ data: m.data, scad: piuMesi(m.data, mesi), resto: m.punti });
+      if (m.punti > 0) cred.push({ data: m.data, scad: scadDi(m.data, f), resto: m.punti });
       else if (m.punti < 0) { let da = -m.punti; for (const c of cred) { if (c.scad <= m.data || !c.resto) continue; const x = Math.min(c.resto, da); c.resto -= x; da -= x; if (!da) break; } }
     });
     const vivi = cred.filter(c => c.scad > oggi && c.resto > 0), tra30 = piuMesi(oggi, 1);
@@ -259,13 +280,14 @@ window.FID = (() => {
   const righePremi = f => (f.premi || []).slice().sort((a, b) => a.punti - b.punti).map(p => '- ' + p.punti + ' punti → ' + p.nome).join('\n');
   const testo = (f, c) => String(f.regolamento || window.APP_SEED.regolamentoFid)
     .replace(/\{\{scaglioni\}\}/g, righeScaglioni(f)).replace(/\{\{bonus\}\}/g, righeBonus(f)).replace(/\{\{premi\}\}/g, righePremi(f))
-    .replace(/\{\{validita\}\}/g, (f.validitaMesi || 12) + ' mesi').replace(/\{\{nome\}\}/g, c.nome || '');
+    .replace(/I punti sono validi \{\{validita\}\} dall['’]accredito/g, fraseScadenza(f)).replace(/\{\{scadenzaPunti\}\}/g, fraseScadenza(f))
+    .replace(/\{\{validita\}\}/g, validitaTxt(f)).replace(/\{\{nome\}\}/g, c.nome || '');
   /* testo con ## titoli, - elenchi, *corsivo* → HTML */
   const html = (f, c, esc) => testo(f, c).split('\n').map(r => r.trim()).filter(Boolean).map(r => {
     const it = s => esc(s).replace(/\*([^*]+)\*/g, '<em>$1</em>');
     return r.startsWith('## ') ? `<h3>${it(r.slice(3))}</h3>` : r.startsWith('- ') ? `<p class="li">${it(r.slice(2))}</p>` : `<p>${it(r)}</p>`;
   }).join('');
-  return { puntiPer, saldo, usiMese, html, euro, piuMesi };
+  return { puntiPer, saldo, usiMese, html, euro, piuMesi, scadDi, fraseScadenza, MESI, fineMeseTxt };
 })();
 
 /* ---------- NOTIFICHE PUSH: cosa e quando inviare (dashboard → Notifiche push). Le invia il server (Cloudflare). ---------- */
