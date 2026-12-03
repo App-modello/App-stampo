@@ -1168,7 +1168,9 @@ function kCatalogo() {
   const k = pacD();
   const servOpt = sel => C.categorie.map(c => { const l = C.servizi.filter(s => s.cat === c.id); return l.length ? `<optgroup label="${esc(c.nome)}">${l.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.nome)} · ${esc(s.prezzo)}</option>`).join('')}</optgroup>` : ''; }).join('');
   const quotaTxt = x => { const n = PAC.nServizi(x), lis = (x.voci || []).reduce((a, v) => a + (+v.qta || 0) * prezzoNum((C.servizi.find(s => s.id === v.serv) || {}).prezzo), 0);
-    return n ? `${n} servizi in tutto · quota ${PAC.euro(PAC.tondo((Number(x.prezzo) || 0) / n))} a servizio${lis ? ' · a prezzo di listino sarebbero ' + PAC.euro(lis) : ''}` : 'Aggiungi almeno un servizio.'; };
+    return n ? `${n} ${n === 1 ? 'servizio' : 'servizi'} a ${PAC.euro(Number(x.prezzo) || 0)} (${PAC.euro(PAC.tondo((Number(x.prezzo) || 0) / n))} l’uno).${lis ? ' Senza pacchetto costerebbero ' + PAC.euro(lis) + '.' : ''}` : 'Aggiungi almeno un servizio.'; };
+  /* frase sotto "Dà i punti Fidelity": la quota è il prezzo diviso il numero dei servizi */
+  const fidTxt = x => { const n = PAC.nServizi(x); return 'Il cliente prende i punti ogni volta che fa un servizio del pacchetto, come se avesse speso ' + (n ? PAC.euro(PAC.tondo((Number(x.prezzo) || 0) / n)) : 'il prezzo diviso il numero dei servizi') + '.'; };
   $('kCorpo').innerHTML = `<p class="hint">I pacchetti visibili compaiono nell’app: il cliente li richiede e li paga in salone entro ${PAC.GIORNI_PAGA} giorni. Se compra lo stesso pacchetto più volte insieme, servizi e giorni si sommano. Le modifiche valgono per le richieste nuove: chi ha già un pacchetto attivo tiene il suo. Ricordati di premere <b>Salva</b>.</p>
    ${k.catalogo.map((x, i) => `<div class="card kcat">
      <div class="kcat-top"><label class="sw"><input type="checkbox" data-k="pacchetti.catalogo.${i}.visibile" ${x.visibile !== false ? 'checked' : ''}> Visibile nell’app</label><button class="bt sm no" data-kdel="${i}">Elimina</button></div>
@@ -1178,17 +1180,18 @@ function kCatalogo() {
      ${(x.voci || []).map((v, j) => `<div class="kvoce"><select data-kvs="${i}|${j}">${servOpt(v.serv)}</select><input type="number" min="1" max="99" data-k="pacchetti.catalogo.${i}.voci.${j}.qta" data-n value="${v.qta}" aria-label="Quantità"><button class="ib no" data-kvd="${i}|${j}" title="Togli">✕</button></div>`).join('')}
      <button class="bt sm" data-kva="${i}">+ Aggiungi servizio</button>
      <div class="grid2" style="margin-top:12px">
-      <label>Durata<select data-kdur="${i}"><option value="0" ${!(x.giorni > 0) ? 'selected' : ''}>Fino a esaurimento dei servizi</option><option value="1" ${x.giorni > 0 ? 'selected' : ''}>Un numero di giorni dal pagamento</option></select></label>
-      ${x.giorni > 0 ? `<label>Giorni dal pagamento<input type="number" min="1" max="730" data-k="pacchetti.catalogo.${i}.giorni" data-n value="${x.giorni}"></label>` : '<span></span>'}
-      <label>Quante volte si può avere<select data-klim="${i}"><option value="0" ${!(x.maxCliente > 0) ? 'selected' : ''}>Senza limite</option><option value="1" ${x.maxCliente > 0 ? 'selected' : ''}>Al massimo un numero di volte per cliente</option></select></label>
-      ${x.maxCliente > 0 ? `<label>Al massimo (richiesti + attivi insieme)<input type="number" min="1" max="20" data-k="pacchetti.catalogo.${i}.maxCliente" data-n value="${x.maxCliente}"></label>` : '<span></span>'}
+      <label>Fino a quando vale<select data-kdur="${i}"><option value="0" ${!(x.giorni > 0) ? 'selected' : ''}>Finché non usa tutti i servizi</option><option value="1" ${x.giorni > 0 ? 'selected' : ''}>Per un numero di giorni</option></select></label>
+      ${x.giorni > 0 ? `<label>Giorni (si contano dal giorno in cui paga)<input type="number" min="1" max="730" data-k="pacchetti.catalogo.${i}.giorni" data-n value="${x.giorni}"></label>` : '<span></span>'}
+      <label>Limite per cliente<select data-klim="${i}"><option value="0" ${!(x.maxCliente > 0) ? 'selected' : ''}>Nessun limite</option><option value="1" ${x.maxCliente > 0 ? 'selected' : ''}>Sì, metti un limite</option></select></label>
+      ${x.maxCliente > 0 ? `<label>Quanti pacchetti uguali può avere insieme<input type="number" min="1" max="20" data-k="pacchetti.catalogo.${i}.maxCliente" data-n value="${x.maxCliente}"><small class="hint" style="display:block;margin:4px 0 0;font-weight:400">Contano anche quelli non ancora pagati. Quando uno finisce o scade, può richiederne un altro.</small></label>` : '<span></span>'}
      </div>
-     <label class="sw" style="margin-top:12px"><input type="checkbox" data-k="pacchetti.catalogo.${i}.punti" ${x.punti ? 'checked' : ''}> Comprende i punti Fidelity (a ogni servizio eseguito, calcolati sulla quota)</label>
+     <label class="sw" style="margin-top:12px"><input type="checkbox" data-k="pacchetti.catalogo.${i}.punti" ${x.punti ? 'checked' : ''}> Dà i punti Fidelity</label>
+     <p class="hint" data-kf="${i}" style="margin:2px 0 0">${fidTxt(x)}</p>
      <p class="hint" data-kq="${i}" style="margin:6px 0 0">${quotaTxt(x)}</p>
    </div>`).join('')}
    <button class="bt pri" id="kNuovo">+ Nuovo pacchetto</button>`;
   leggi($('kCorpo'));
-  $('kCorpo').addEventListener('input', () => $('kCorpo').querySelectorAll('[data-kq]').forEach(p => { const x = k.catalogo[+p.dataset.kq]; if (x) p.textContent = quotaTxt(x); }));
+  $('kCorpo').addEventListener('input', () => $('kCorpo').querySelectorAll('[data-kq]').forEach(p => { const x = k.catalogo[+p.dataset.kq]; if (x) p.textContent = quotaTxt(x); }) || $('kCorpo').querySelectorAll('[data-kf]').forEach(p => { const x = k.catalogo[+p.dataset.kf]; if (x) p.textContent = fidTxt(x); }));
   const ij = el => el.split('|').map(Number);
   $('kCorpo').querySelectorAll('[data-kvs]').forEach(s => s.onchange = () => { const [i, j] = ij(s.dataset.kvs); k.catalogo[i].voci[j].serv = s.value; segna(); render(); });
   $('kCorpo').querySelectorAll('[data-kvd]').forEach(b => b.onclick = () => { const [i, j] = ij(b.dataset.kvd); k.catalogo[i].voci.splice(j, 1); segna(); render(); });
