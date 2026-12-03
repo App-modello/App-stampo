@@ -112,6 +112,17 @@ await DB.prepare("UPDATE stato SET v='0' WHERE salone='prova' AND k='blocco'").r
 await giro(); const n4 = await arriva(x => /annullato/.test(x.corpo), 3000);
 ctl('...lo manda il giro successivo', !!n4, n4);
 
+/* 6b. appuntamento fissato dal salone a un cliente dell'app (campo cambio = nuovo) */
+await indietro(); const tn = Date.now();
+await scrivi([[`${SAL}/prenotazioni/N1`, { id: 'N1', uid: 'c1', data: domani, ini: 720, fine: 750, stato: 'ok', nome: 'Mario', staffNome: 'Rossella', servizi: [{ nome: 'Colore' }], creata: tn, orig: 'salone', modSalone: tn, cambio: 'nuovo', agg: tn }]]);
+await suona(pass('gest1')); const n5 = await arriva(x => /fissato/.test(x.corpo));
+ctl('nuovo appuntamento fissato dal salone: notifica in pochi secondi, testo giusto', n5 && n5.titolo === 'Nuovo appuntamento' && n5.corpo === 'Ciao Mario, Salone Prova ti ha fissato un appuntamento domani alle 12:00 con Rossella. Lo trovi nell’app.' && n5.ora - tn < 5000, n5);
+/* lo stesso appuntamento spostato poco dopo: "spostato", non di nuovo "nuovo" */
+await indietro(); const tm = Date.now();
+await scrivi([[`${SAL}/prenotazioni/N1`, { ini: 780, fine: 810, modSalone: tm, cambio: 'spostato', agg: tm }, true]]);
+await suona(pass('gest1')); const n6 = await arriva(x => /spostato a domani alle 13:00 con Rossella/.test(x.corpo));
+ctl('...poi spostato: avviso "spostato"', !!n6 && inviati.filter(x => /fissato/.test(x.corpo)).length === 1, n6);
+
 /* 7. riepilogo */
 const errori = uscite.filter(x => x.ev === 'errore');
 ctl('nessun errore del programma', errori.length === 0, errori.slice(0, 3));

@@ -146,14 +146,14 @@ export class Giro {
     }
     this.st.promDa = String(a);
   }
-  /* ---------- appuntamenti annullati o spostati dal salone (campo modSalone, scritto dal gestionale) ----------
+  /* ---------- appuntamenti fissati, annullati o spostati dal salone (campi modSalone e cambio, scritti dal gestionale) ----------
      Avviso subito al cliente, anche nel silenzio come i promemoria; solo per appuntamenti non ancora passati. */
   async cambi() {
     if (!this.suono && this.ora - this.num('cambiOra') < 2 * MIN) return;
     this.st.cambiOra = String(this.ora);
     if (!this.num('cambiDa')) this.st.cambiDa = String(this.num('attivaDal') || this.ora);
     const da = Math.max(this.num('attivaDal'), this.num('cambiDa') - MARGINE);
-    const l = await this.g.cerca(this.sal, 'prenotazioni', [['modSalone', 'GREATER_THAN', da]], ['uid', 'data', 'ini', 'stato', 'nome', 'servizi', 'staffNome', 'modSalone'], { limite: 100 });
+    const l = await this.g.cerca(this.sal, 'prenotazioni', [['modSalone', 'GREATER_THAN', da]], ['uid', 'data', 'ini', 'stato', 'nome', 'servizi', 'staffNome', 'modSalone', 'cambio'], { limite: 100 });
     if (!l.length) return;
     this.st.cambiDa = String(Math.min(this.ora, Math.max(this.num('cambiDa'), ...l.map(p => p.modSalone || 0))));
     const chiave = p => 'cam|' + p.id + '|' + p.modSalone;
@@ -163,7 +163,8 @@ export class Giro {
       const cl = new Map((await this.g.documenti(this.sal + '/clienti', [...new Set(buoni.map(p => p.uid))], CAMPI_CLIENTE)).map(c => [c.id, c]));
       for (const p of buoni) {
         const c = cl.get(p.uid); if (!c) continue;
-        const t = p.stato === 'annullata' ? this.n.cambi.annullato : this.n.cambi.spostato, v = L.valoriPromemoria(p, this.nome, this.ora);
+        /* senza "cambio" (gestionale non aggiornato) si decide dallo stato, come prima */
+        const t = p.stato === 'annullata' ? this.n.cambi.annullato : p.cambio === 'nuovo' ? this.n.cambi.nuovo : this.n.cambi.spostato, v = L.valoriPromemoria(p, this.nome, this.ora);
         righe.push(...this.righe(c, { chiave: chiave(p), titolo: L.testo(t.titolo, v) || this.nome, corpo: L.testo(t.testo, v), pagina: 'pm', canale: 'promemoria', scade: L.istante(p.data, p.ini), urgente: true }));
       }
     }

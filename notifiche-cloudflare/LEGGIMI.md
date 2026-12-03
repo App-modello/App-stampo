@@ -7,7 +7,7 @@ Unico indirizzo pubblico: il **campanello** (vedi sotto), che il gestionale suon
 ## Cosa invia (lo decide il titolare nel gestionale → Notifiche push)
 - **Promemoria** prima degli appuntamenti, sempre all'orario giusto (anche nel silenzio, come scritto nel gestionale), con al massimo 2-3 minuti di ritardo. L'appuntamento si legge in quel momento: se è stato spostato o annullato vale la situazione vera.
 - **Comunicazioni** del salone: cercate ogni 5 minuti, circa 28 telefoni al minuto. Il titolare sceglie **Avviso** (chiusure, orari: va a chi ha `notifiche` e `notVer` 2) o **Promozione** (solo a chi ha anche `promo` vero).
-- **Appuntamenti annullati o spostati dal salone** (campo `modSalone` scritto dal gestionale): avviso al cliente entro 2-3 minuti, anche nel silenzio, solo per appuntamenti non ancora passati. Testi e interruttore nel gestionale (`notifiche.cambi`). Costa una lettura di Firebase ogni 2 minuti.
+- **Appuntamenti fissati, annullati o spostati dal salone** (campi `modSalone` e `cambio` = `nuovo`/`spostato`/`annullato`, scritti dal gestionale; senza `cambio` si decide dallo stato): avviso al cliente dell'app in pochi secondi con il campanello (altrimenti entro 2-3 minuti), anche nel silenzio, solo per appuntamenti non ancora passati. Testi e interruttore nel gestionale (`notifiche.cambi`: `nuovo`, `annullato`, `spostato`). Ai clienti inseriti solo con il nome non arriva niente. Costa una lettura di Firebase ogni 2 minuti.
 - **Punti Fidelity** ricevuti, con il saldo.
 - **Clienti assenti**: alle 10, a chi manca esattamente da N giorni, non ha appuntamenti in programma e ha accettato le promozioni.
 - **Orario di silenzio** per comunicazioni, punti e assenti. Una comunicazione tolta durante il silenzio non parte.

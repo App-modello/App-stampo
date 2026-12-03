@@ -371,9 +371,10 @@ window.APP_SEED.notifiche = {
   ],
   comunicazioni: true,
   punti: { attivo: true, testo: 'Hai ricevuto {{punti}} punti! Ora ne hai {{saldo}}.' },
-  /* appuntamenti annullati o spostati dal salone: avviso subito al cliente (anche nel silenzio) */
+  /* appuntamenti fissati, annullati o spostati dal salone: avviso subito al cliente (anche nel silenzio) */
   cambi: {
     attivo: true,
+    nuovo: { titolo: 'Nuovo appuntamento', testo: 'Ciao {{nome}}, {{salone}} ti ha fissato un appuntamento {{quando}} con {{operatore}}. Lo trovi nell’app.' },
     annullato: { titolo: 'Appuntamento annullato', testo: 'Ciao {{nome}}, il tuo appuntamento di {{quando}} da {{salone}} è stato annullato. Apri l’app per prenotarne un altro.' },
     spostato: { titolo: 'Appuntamento spostato', testo: 'Ciao {{nome}}, il tuo appuntamento da {{salone}} è stato spostato a {{quando}} con {{operatore}}.' }
   },
