@@ -91,6 +91,64 @@ service cloud.firestore {
         allow read: if staffSalone() || (request.auth != null && request.auth.uid == uid);
         allow write: if request.auth != null && request.auth.uid == uid;
       }
+
+      // ----- PACCHETTI DI SERVIZI -----
+      // Il cliente può solo richiederli (stato "richiesto", data messa dal server) e annullare una sua richiesta non ancora pagata.
+      // Pagato, servizi usati, scadenze e prezzo definitivo li scrive solo il salone.
+      // Quante volte si può avere lo stesso pacchetto (richiesti + attivi) lo conta pacchettiConti/<UID>:
+      // il cliente può solo aumentarlo insieme a una richiesta, o diminuirlo annullando una sua richiesta.
+      function contiDi(uid) { return /databases/$(database)/documents/saloni/$(sid)/pacchettiConti/$(uid); }
+      function pacDoc(id) { return /databases/$(database)/documents/saloni/$(sid)/pacchetti/$(id); }
+      // limite per cliente del pacchetto: 0 = senza limite, -1 = pacchetto non richiedibile (non c'è o non è visibile)
+      function limitePac(pac) {
+        return get(/databases/$(database)/documents/saloni/$(sid)).data.get('pacchetti', {}).get('limiti', {}).get(pac, -1);
+      }
+      function contoPrima(uid, pac) { return exists(contiDi(uid)) ? get(contiDi(uid)).data.get(pac, 0) : 0; }
+      function richiestaOk(id) {
+        let d = request.resource.data;
+        let max = limitePac(d.pac);
+        let prima = contoPrima(request.auth.uid, d.pac);
+        return d.keys().hasOnly(['id', 'uid', 'nome', 'cogn', 'tel', 'mail', 'pac', 'titolo', 'qta', 'voci', 'giorni', 'punti', 'prezzo', 'promo', 'stato', 'richiesto', 'orig'])
+          && d.uid == request.auth.uid && d.id == id && d.stato == 'richiesto' && d.richiesto == request.time
+          && d.pac is string && d.qta is int && d.qta >= 1 && d.qta <= 20
+          && max >= 0 && (max == 0 || prima + d.qta <= max)
+          && getAfter(contiDi(request.auth.uid)).data.get(d.pac, 0) == prima + d.qta;
+      }
+      function annulloOk() {
+        let d = request.resource.data;
+        let r = resource.data;
+        return r.uid == request.auth.uid && r.stato == 'richiesto' && d.stato == 'annullato'
+          && d.diff(r).affectedKeys().hasOnly(['stato', 'annullatoIl', 'annullatoDa'])
+          && d.annullatoIl == request.time && d.annullatoDa == 'cliente'
+          && getAfter(contiDi(request.auth.uid)).data.get(r.pac, 0) == get(contiDi(request.auth.uid)).data.get(r.pac, 0) - r.qta;
+      }
+      match /pacchetti/{id} {
+        allow read: if staffSalone() || (request.auth != null && resource.data.uid == request.auth.uid);
+        allow create: if staffScrive() || (request.auth != null && richiestaOk(id));
+        allow update: if staffScrive() || (request.auth != null && annulloOk());
+        allow delete: if staffScrive();
+      }
+      match /pacchettiConti/{uid} {
+        allow read: if staffSalone() || (request.auth != null && request.auth.uid == uid);
+        allow delete: if staffScrive();
+        // il cliente aumenta il suo conto (insieme a una richiesta): solo il pacchetto indicato in "ultimo"
+        allow create: if staffScrive() || (request.auth != null && request.auth.uid == uid
+          && request.resource.data.ultimo is string
+          && request.resource.data.keys().hasOnly([request.resource.data.ultimo, 'ultimo', 'ultimoPac'])
+          && request.resource.data[request.resource.data.ultimo] is int
+          && request.resource.data[request.resource.data.ultimo] > 0);
+        allow update: if staffScrive() || (request.auth != null && request.auth.uid == uid
+          && request.resource.data.ultimo is string && request.resource.data.ultimoPac is string
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([request.resource.data.ultimo, 'ultimo', 'ultimoPac'])
+          && request.resource.data[request.resource.data.ultimo] is int
+          && (request.resource.data[request.resource.data.ultimo] > resource.data.get(request.resource.data.ultimo, 0)
+            // oppure diminuisce annullando una sua richiesta ancora da pagare, esattamente della quantità richiesta
+            || (get(pacDoc(request.resource.data.ultimoPac)).data.uid == uid
+              && get(pacDoc(request.resource.data.ultimoPac)).data.stato == 'richiesto'
+              && getAfter(pacDoc(request.resource.data.ultimoPac)).data.stato == 'annullato'
+              && get(pacDoc(request.resource.data.ultimoPac)).data.pac == request.resource.data.ultimo
+              && request.resource.data[request.resource.data.ultimo] == resource.data.get(request.resource.data.ultimo, 0) - get(pacDoc(request.resource.data.ultimoPac)).data.qta)));
+      }
     }
   }
 }

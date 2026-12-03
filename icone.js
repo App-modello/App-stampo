@@ -42,7 +42,8 @@ window.ICO = {
   chat: '<path d="M4 20l1.5-4A8 8 0 1 1 8 19z"/>',
   campana: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
   insta: '<rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><path d="M17.5 6.5h.01"/>',
-  mappa: '<path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>'
+  mappa: '<path d="M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11z"/><circle cx="12" cy="10" r="2"/>',
+  pacchetto: '<rect x="3.5" y="9" width="17" height="12" rx="2"/><path d="M2.5 9h19M12 9v12"/><path d="M12 9C10.5 5 6.5 4.5 6.5 6.8 6.5 8.4 9 9 12 9zM12 9c1.5-4 5.5-4.5 5.5-2.2C17.5 8.4 15 9 12 9z"/>'
 };
 /* icone che il titolare può scegliere per categorie e servizi (gestionale), con il nome mostrato nella griglia */
 window.ICONE_SERVIZI = [['forbici', 'Forbici'], ['phon', 'Phon'], ['rasoio', 'Rasoio'], ['barba', 'Barba'], ['spa', 'Spa / goccia'], ['pennello', 'Colore'], ['viso', 'Viso'], ['mani', 'Mani'], ['piedi', 'Piedi'], ['smalto', 'Smalto'], ['ciglia', 'Ciglia'], ['cuore', 'Cuore'], ['rossetto', 'Trucco'], ['sopracciglia', 'Sopracciglia'], ['ceretta', 'Ceretta'], ['laser', 'Laser'], ['massaggio', 'Massaggio'], ['pietre', 'Pietre calde'], ['olio', 'Olio / aromi'], ['candela', 'Candela'], ['crema', 'Crema'], ['maschera', 'Maschera viso'], ['scrub', 'Scrub'], ['sole', 'Abbronzatura'], ['fiore', 'Fiore'], ['specchio', 'Specchio'], ['corpo', 'Corpo'], ['unghie', 'Ricostruzione unghie']];

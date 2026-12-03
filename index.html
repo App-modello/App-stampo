@@ -258,6 +258,25 @@ input:focus{outline:none;border-color:var(--acc)}
 .fmv span{font-weight:700;color:var(--ok)}.fmv span.meno{color:var(--wait)}
 .cta.sec{background:transparent;color:var(--pri);border:1.5px solid var(--pri);margin-top:12px}
 .calbox{display:grid;gap:8px;margin:14px 0}.calbox .ghost[hidden]{display:none}
+/* Pacchetti di servizi */
+.mt.wide{grid-column:span 4;flex-direction:row;align-items:center;justify-content:flex-start;gap:14px;min-height:0;padding:12px 16px}
+.mt.wide .mw{display:flex;flex-direction:column;min-width:0}.mt.wide small{color:var(--mute);font-size:.78rem;margin-top:2px}
+.inpac{font-style:normal;color:var(--acc);font-weight:700}
+.kok,.kno{margin:10px 0 0;font-size:.88rem;line-height:1.35}.kok{color:var(--acc)}.kno{color:var(--mute)}
+.kpk,.kcard{display:flex;flex-direction:column;gap:6px}.kpk small,.kcard small{color:var(--mute)}
+.kpk.on{border-left:4px solid var(--acc)}
+.kpk-top{display:flex;justify-content:space-between;align-items:center;gap:10px}.kpk-top b,.kcard .kt{font:400 1.2rem/1.15 "Fraunces",serif;color:var(--head)}
+.kst{flex:none;font-size:.75rem;font-weight:700;padding:4px 10px;border-radius:99px;background:var(--soft);color:var(--mute)}.kpk.on .kst{background:var(--acc);color:var(--onpri)}
+.kvr{display:flex;justify-content:space-between;gap:10px;margin-top:6px}.kvr b{white-space:nowrap}
+.kfine{margin-top:4px}.kusi{display:flex;flex-direction:column;border-top:1px solid var(--line);padding-top:6px;margin-top:4px}
+.kchips .chip{margin-top:4px}
+.kpromo{align-self:flex-start;font-size:.75rem;font-weight:700;padding:4px 10px;border-radius:99px;background:var(--pri);color:var(--onpri)}
+.kfoot{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:8px}
+.kprz{flex:1;min-width:0}.kprz b{font:400 1.45rem "Fraunces",serif;color:var(--head)}.kprz s{color:var(--mute);margin-right:4px}
+.kqta{display:flex;align-items:center;gap:4px;border:1.5px solid var(--line);border-radius:99px;padding:2px}
+.kqta button{width:34px;height:34px;border:0;border-radius:50%;background:var(--soft);color:var(--head);font-size:1.1rem;font-weight:700;cursor:pointer}.kqta button:disabled{opacity:.4;cursor:default}
+.kqta span{min-width:22px;text-align:center;font-weight:700}
+.kreq{border:0;border-radius:99px;padding:11px 20px;background:var(--pri);color:var(--onpri);font-weight:700;cursor:pointer}.kreq:disabled{opacity:.5;cursor:default}
 .calx{display:inline-flex;align-items:center;gap:6px;margin-top:10px;border:1.5px solid var(--line);background:none;color:var(--pri);font:inherit;font-weight:700;font-size:.85rem;border-radius:999px;padding:6px 12px;cursor:pointer}
 </style>
 </head>
@@ -336,6 +355,7 @@ window.ricresciRadici = function (el) { if (!el || !el.classList.contains('vivo'
     <button class="mt sm" data-go="pl" style="--c:var(--t4)"><svg data-i="listino"></svg><b>Listino</b></button>
     <button class="mt sm" data-go="pm" style="--c:var(--t5)"><span class="mn" id="nMie"></span><svg data-i="calendario"></svg><b>Prenotazioni</b></button>
     <button class="mt sm" data-go="pp" style="--c:var(--t1)"><span class="mn" id="nAvv"></span><svg data-i="utente"></svg><b>Profilo</b></button>
+    <button class="mt wide" data-go="pk" id="mPac" style="--c:var(--t3)" hidden><svg data-i="pacchetto"></svg><span class="mw"><b>Pacchetti</b><small id="mPacS"></small></span></button>
    </div>
    <div class="albero" id="albero" aria-hidden="true"></div>
   </div>
@@ -354,6 +374,8 @@ window.ricresciRadici = function (el) { if (!el || !el.classList.contains('vivo'
 
   <div id="pf" class="p" hidden><button class="ind" data-back>‹ Indietro</button><section><h2>Fidelity Card</h2><div id="fCard"></div></section></div>
   <div id="pr" class="p" hidden><button class="ind" data-back>‹ Fidelity Card</button><section><h2>Regolamento</h2><div class="row legale" id="tReg"></div></section></div>
+  <div id="pk" class="p" hidden><button class="ind" data-back>‹ Indietro</button><section><h2>Pacchetti</h2><div id="kList"></div></section></div>
+  <div id="pkr" class="p" hidden><button class="ind" data-back>‹ Pacchetti</button><section><h2>Regolamento pacchetti</h2><div class="row legale" id="tRegK"></div></section></div>
 
   <div id="p1" class="p" hidden><button class="ind" data-back>‹ Indietro</button><section><h2>Scegli i servizi</h2><p class="hint" id="h1"></p><div id="sGrid"></div></section></div>
 

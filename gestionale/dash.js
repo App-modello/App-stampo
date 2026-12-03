@@ -1,7 +1,7 @@
 /* Gestionale del titolare (stampo). Impostazioni dell'app in ../config.js */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, where, getDocs, limit, orderBy, doc, getDoc, getDocFromServer, setDoc, deleteDoc, collection, onSnapshot, writeBatch, deleteField } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, where, getDocs, limit, orderBy, doc, getDoc, getDocFromServer, setDoc, deleteDoc, collection, onSnapshot, writeBatch, deleteField, increment, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const SALONE = window.APP.salone;
 const fbApp = initializeApp(window.APP.firebase);
@@ -10,7 +10,7 @@ const auth = getAuth(fbApp);
 const CENTRALE = { apiKey: 'AIzaSyDDU5scVpR5s_IXPm4C2wKBpjfyo17uAOA', authDomain: 'eurogestion-panello.firebaseapp.com', projectId: 'eurogestion-panello', storageBucket: 'eurogestion-panello.firebasestorage.app', messagingSenderId: '10428889246', appId: '1:10428889246:web:6a6163c6745bc6e554638f' };
 const dbC = getFirestore(initializeApp(CENTRALE, 'centrale'));
 let db; try { db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); } catch (e) { db = getFirestore(fbApp); }
-const SAL = doc(db, 'saloni', SALONE), colP = collection(db, 'saloni', SALONE, 'prenotazioni'), colB = collection(db, 'saloni', SALONE, 'busy'), colC = collection(db, 'saloni', SALONE, 'clienti'), colA = collection(db, 'saloni', SALONE, 'avvisi'), colR = collection(db, 'saloni', SALONE, 'rubrica'), colG = collection(db, 'saloni', SALONE, 'galleria'), colGF = collection(db, 'saloni', SALONE, 'galleriaFoto'), colF = collection(db, 'saloni', SALONE, 'punti');
+const SAL = doc(db, 'saloni', SALONE), colP = collection(db, 'saloni', SALONE, 'prenotazioni'), colB = collection(db, 'saloni', SALONE, 'busy'), colC = collection(db, 'saloni', SALONE, 'clienti'), colA = collection(db, 'saloni', SALONE, 'avvisi'), colR = collection(db, 'saloni', SALONE, 'rubrica'), colG = collection(db, 'saloni', SALONE, 'galleria'), colGF = collection(db, 'saloni', SALONE, 'galleriaFoto'), colF = collection(db, 'saloni', SALONE, 'punti'), colK = collection(db, 'saloni', SALONE, 'pacchetti'), colKC = collection(db, 'saloni', SALONE, 'pacchettiConti');
 
 const $ = id => document.getElementById(id);
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -47,7 +47,7 @@ function conferma(t, p, ok = 'Sì', no = 'No') { return new Promise(r => { fines
 const numWa = t => { const d = String(t).replace(/\D/g, ''); return String(t).trim().startsWith('+') || d.startsWith('39') && d.length > 10 ? d : '39' + d; };
 
 /* ---------- stato ---------- */
-let C = cp(window.APP_SEED), D = null, sporco = false, P = [], CL = [], BK = [], AV = [], RB = [], GA = [], FM = [], PL = [], PS = [], vista = 'agenda', giorno = iso(new Date()), filtroCl = '', soloRitardatari = false;
+let C = cp(window.APP_SEED), D = null, sporco = false, P = [], CL = [], BK = [], AV = [], RB = [], GA = [], FM = [], PK = [], PL = [], PS = [], vista = 'agenda', giorno = iso(new Date()), filtroCl = '', soloRitardatari = false;
 const unsub = [];
 
 /* ---------- accesso ---------- */
@@ -69,7 +69,7 @@ onAuthStateChanged(auth, async u => {
   caricaNovita();
   unsub.push(onSnapshot(SAL, s => { C = Object.assign(cp(window.APP_SEED), s.exists() ? window.fasceDaDb(s.data()) : {}); $('sNome').textContent = C.nome; if (!sporco) { D = cp(C); render(); } }));
   const vive = ['agenda', 'clienti', 'ritardatari', 'statistiche'], fermo = () => document.activeElement && (document.activeElement.matches('input[type=search],#cQ,#sQ') || ($('vista').contains(document.activeElement) && document.activeElement.matches('input,textarea,select')));
-  const ridisegna = () => { if ((vive.includes(vista) || (vista === 'fidelity' && ['giornata', 'clienti'].includes(fTab))) && $('mod').hidden && !fermo()) render(); };
+  const ridisegna = () => { if ((vive.includes(vista) || (vista === 'fidelity' && ['giornata', 'clienti'].includes(fTab)) || (vista === 'pacchetti' && kTab === 'clienti')) && $('mod').hidden && !fermo()) render(); };
   /* prenotazioni dagli ultimi 7 giorni in avanti (agenda): salvate su questo dispositivo, da Firebase arrivano solo quelle nuove o cambiate (agendaSync).
      Lo storico più vecchio è salvato su questo dispositivo e si scarica solo la parte nuova; le modifiche arrivate da altri dispositivi aggiornano anche quello. */
   taglioAttivo = taglioP(); ridisegnaFn = ridisegna;
@@ -84,6 +84,8 @@ onAuthStateChanged(auth, async u => {
 
   cacheSync(colR, 'rubrica', d => Object.assign({ id: d.id }, d.data()), l => { RB = l; ridisegna(); });
   cacheSync(colF, 'punti', d => Object.assign({ id: d.id }, d.data()), l => { FM = l.filter(m => !m.annullato); ridisegna(); });
+  /* pacchetti dei clienti: salvati su questo dispositivo, da Firebase arrivano solo le richieste nuove e i cambiamenti */
+  pacchettiSync((l, pronto) => { PK = l; if (pronto) { controllaPacchetti(l); manutenzionePac(); collegaPacchetti(); } ridisegna(); });
   /* comunicazioni: in tempo reale solo le ultime 20; quelle senza data di creazione si cercano una volta sola per dispositivo */
   unsub.push(onSnapshot(query(colA, orderBy('creato', 'desc'), limit(MAX_AVVISI)), s => { AVr = s.docs.map(d => Object.assign({ id: d.id }, d.data())); unisciAV(); pulisciAvvisi(); if (vista === 'comunicazioni') render(); }, () => {}));
   avvisiSenzaData().then(() => { unisciAV(); if (vista === 'comunicazioni') render(); });
@@ -145,7 +147,7 @@ function aggSospeso() {
 }
 
 /* ---------- navigazione ---------- */
-const TITOLI = { abbonamento: 'Abbonamento', novita: 'Novità', notifiche: 'Notifiche push', fidelity: 'Fidelity Card', galleria: 'Galleria', agenda: 'Agenda', clienti: 'Clienti', ritardatari: 'Ritardatari', statistiche: 'Statistiche', comunicazioni: 'Comunicazioni', servizi: 'Servizi', orari: 'Orari', chiusure: 'Giorni di chiusura', staff: 'Staff', negozio: 'Negozio', regole: 'Regole di prenotazione' };
+const TITOLI = { pacchetti: 'Pacchetti', abbonamento: 'Abbonamento', novita: 'Novità', notifiche: 'Notifiche push', fidelity: 'Fidelity Card', galleria: 'Galleria', agenda: 'Agenda', clienti: 'Clienti', ritardatari: 'Ritardatari', statistiche: 'Statistiche', comunicazioni: 'Comunicazioni', servizi: 'Servizi', orari: 'Orari', chiusure: 'Giorni di chiusura', staff: 'Staff', negozio: 'Negozio', regole: 'Regole di prenotazione' };
 const IMPOSTAZIONI = ['notifiche', 'servizi', 'orari', 'chiusure', 'staff', 'negozio', 'regole'];
 $('nav').querySelectorAll('[data-v]').forEach(b => b.onclick = async () => {
   if (sporco && !await conferma('Modifiche non salvate', 'Vuoi uscire senza salvare?', 'Esci senza salvare', 'Resta')) return;
@@ -161,8 +163,8 @@ function render() {
   $('titolo').textContent = TITOLI[vista];
   $('nav').querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-current', b.dataset.v === vista));
   $('azioni').innerHTML = '';
-  ({ abbonamento: vAbbonamento, novita: vNovita, notifiche: vNotifiche, fidelity: vFidelity, galleria: vGalleria, agenda: vAgenda, clienti: vClienti, ritardatari: vRitardatari, statistiche: vStatistiche, comunicazioni: vComunicazioni, servizi: vServizi, orari: vOrari, chiusure: vChiusure, staff: vStaff, negozio: vNegozio, regole: vRegole })[vista]();
-  if (IMPOSTAZIONI.includes(vista) || (vista === 'fidelity' && ['impostazioni', 'regolamento'].includes(fTab))) $('vista').insertAdjacentHTML('beforeend', `<div class="salva"><span id="stato">${sporco ? 'Modifiche non salvate' : ''}</span><button class="bt" id="annulla">Annulla modifiche</button><button class="bt pri" id="salva">Salva</button></div>`);
+  ({ pacchetti: vPacchetti, abbonamento: vAbbonamento, novita: vNovita, notifiche: vNotifiche, fidelity: vFidelity, galleria: vGalleria, agenda: vAgenda, clienti: vClienti, ritardatari: vRitardatari, statistiche: vStatistiche, comunicazioni: vComunicazioni, servizi: vServizi, orari: vOrari, chiusure: vChiusure, staff: vStaff, negozio: vNegozio, regole: vRegole })[vista]();
+  if (IMPOSTAZIONI.includes(vista) || (vista === 'fidelity' && ['impostazioni', 'regolamento'].includes(fTab)) || (vista === 'pacchetti' && kTab !== 'clienti')) $('vista').insertAdjacentHTML('beforeend', `<div class="salva"><span id="stato">${sporco ? 'Modifiche non salvate' : ''}</span><button class="bt" id="annulla">Annulla modifiche</button><button class="bt pri" id="salva">Salva</button></div>`);
   window.riempiIcone($('vista'));
   if ($('salva')) { $('salva').onclick = salva; $('annulla').onclick = () => { D = cp(C); sporco = false; render(); }; }
 }
@@ -188,6 +190,28 @@ function valida(d) {
     if (f.bonus.some(x => !String(x.nome).trim() || !(x.punti >= 0))) return 'Fidelity Card: ogni bonus deve avere nome e punti.';
     if (f.premi.some(x => !String(x.nome).trim() || !(x.punti >= 1))) return 'Fidelity Card: ogni premio deve avere nome e punti.';
     f.scaglioni.sort((a, b) => a.da - b.da); f.premi.sort((a, b) => a.punti - b.punti); }
+  if (d.pacchetti) { const k = d.pacchetti; k.catalogo = k.catalogo || []; k.promo = k.promo || [];
+    for (const x of k.catalogo) {
+      const n = '“' + (x.nome || 'senza nome') + '”';
+      if (!String(x.nome || '').trim()) return 'Pacchetti: ogni pacchetto deve avere un nome.';
+      x.voci = (x.voci || []).filter(v => v.serv);
+      if (!x.voci.length || x.voci.some(v => !(v.qta >= 1) || !Number.isInteger(v.qta) || !d.servizi.some(s => s.id === v.serv))) return 'Pacchetto ' + n + ': scegli almeno un servizio, con quantità da 1 in su.';
+      if (new Set(x.voci.map(v => v.serv)).size !== x.voci.length) return 'Pacchetto ' + n + ': lo stesso servizio compare due volte, metti tutto su una riga.';
+      if (!(x.prezzo >= 0)) return 'Pacchetto ' + n + ': controlla il prezzo.';
+      if (!(x.giorni >= 0) || !Number.isInteger(x.giorni)) return 'Pacchetto ' + n + ': controlla la durata in giorni.';
+      if (!(x.maxCliente >= 0) || !Number.isInteger(x.maxCliente) || x.maxCliente > 20) return 'Pacchetto ' + n + ': il limite per cliente va da 1 a 20 (oppure senza limite).';
+    }
+    for (const p of k.promo) {
+      const n = '“' + (p.nome || 'senza nome') + '”';
+      if (!String(p.nome || '').trim()) return 'Promozioni: ogni promozione deve avere un nome (es. Black Friday).';
+      if (!p.da || !p.a || p.a < p.da) return 'Promozione ' + n + ': controlla le date.';
+      p.pacchetti = (p.pacchetti || []).filter(id => k.catalogo.some(x => x.id === id));
+      if (!p.pacchetti.length) return 'Promozione ' + n + ': scegli almeno un pacchetto.';
+      if (p.tipo === 'prezzo' ? p.pacchetti.some(id => !((p.prezzi || {})[id] >= 0)) : !(p.valore > 0 && p.valore < 100)) return 'Promozione ' + n + ': ' + (p.tipo === 'prezzo' ? 'scrivi il prezzo speciale di ogni pacchetto.' : 'lo sconto va da 1 a 99%.');
+    }
+    /* limiti per cliente dei pacchetti che si possono richiedere dall'app: li usano le regole di Firebase */
+    k.limiti = {}; k.catalogo.filter(x => x.visibile !== false).forEach(x => { k.limiti[x.id] = x.maxCliente || 0; });
+  }
   return '';
 }
 /* input generici: data-k="percorso.nel.oggetto" e data-n per i numeri */
@@ -280,14 +304,20 @@ async function presenza(s, ass) {
 function dettaglio(b) {
   if (!b) return;
   const st = C.staff.find(s => s.id === b.staff) || { nome: b.staffNome }, o = origine(b), cl = CL.find(c => c.uid === b.uid);
+  /* servizi compresi in un pacchetto (o già scalati), e conferma del servizio per gli appuntamenti di oggi o passati */
+  const cop = coperturaPren(b), daPac = s => cop.find(c => c.serv === s.id && (c.usato || (c.collegato && c.ok))), passato = b.data <= iso(new Date());
+  const statoP = b.presenza === 'si' ? '✓ Servizio eseguito' : b.presenza === 'no' ? '✗ Non presentato' : 'Da confermare';
   finestra(`<div class="li" style="border:0;padding:0 0 6px">${avatar(cl ? { nome: b.nome, foto: cl.foto } : { nome: b.nome })}<div class="t"><h3 style="margin:0">${esc(b.nome)} ${esc(b.cogn || '')}</h3><small>${o[0]} ${o[1]}${b.uid !== 'manuale' ? ' · vede l’appuntamento nell’app' : ''}</small></div></div>
    <p class="hint" style="text-transform:capitalize">${esc(dataLunga(b.data))}, ${hm(b.ini)}–${hm(b.fine)} · ${esc(st.nome)}</p>
-   <div class="card" style="box-shadow:none">${b.servizi.map(s => `<div class="li"><div class="t"><b>${esc(s.nome)}</b><small>${fd(s.durata)}</small></div><b>${esc(s.prezzo)}</b></div>`).join('')}<div class="li"><div class="t"><b>Totale</b></div><b>${esc(b.prezzo)}</b></div></div>
+   <div class="card" style="box-shadow:none">${b.servizi.map(s => { const c = daPac(s); return `<div class="li"><div class="t"><b>${esc(s.nome)}</b><small>${fd(s.durata)}${c ? ' · 📦 ' + (c.usato ? 'scalato dal' : 'compreso nel') + ' pacchetto “' + esc(c.pk.titolo || '') + '”' : ''}</small></div><b>${c ? 'pacchetto' : esc(s.prezzo)}</b></div>`; }).join('')}<div class="li"><div class="t"><b>Totale</b></div><b>${esc(b.prezzo)}</b></div></div>
    ${b.note ? `<p><b>Note:</b> ${esc(b.note)}</p>` : ''}
    ${b.tel ? `<p style="margin:0 0 6px">${esc(b.tel)}</p>${contatti(b.tel)}` : ''}
    <p class="hint" style="margin-top:12px">${b.uid === 'manuale' ? 'Inserito dalla gestione' : 'Prenotato il ' + new Date(b.creata).toLocaleString('it-IT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}</p>
+   ${passato ? `<div class="faz" style="margin:0 0 10px;justify-content:flex-start;align-items:center"><span class="fst ${b.presenza === 'si' ? 'si' : b.presenza === 'no' ? 'no' : ''}">${statoP}</span>${b.presenza !== 'no' ? '<button class="bt sm no" id="dNoP">✗ Non presentato</button>' : ''}${b.presenza !== 'si' ? '<button class="bt sm pri" id="dEse">✓ Servizio eseguito</button>' : ''}</div>` : ''}
    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="bt" id="dX">Chiudi</button><button class="bt" id="dSp">Sposta</button><button class="bt no" id="dAnn">Annulla appuntamento</button></div>`);
   $('dX').onclick = chiudi;
+  if ($('dEse')) $('dEse').onclick = async () => { chiudi(); await segnaPresenza(b.id, 'si'); };
+  if ($('dNoP')) $('dNoP').onclick = async () => { chiudi(); await segnaPresenza(b.id, 'no'); };
   $('dSp').onclick = () => sposta(b);
   $('dAnn').onclick = async () => {
     if (!await conferma('Annullare l’appuntamento?', b.nome + ' – ' + dataLunga(b.data) + ' ' + hm(b.ini) + (b.uid !== 'manuale' ? '. Il cliente riceverà una notifica.' : ''), 'Sì, annulla')) return;
@@ -367,15 +397,20 @@ function nuovo(pre = {}) {
     const blk = BK.find(x => x.data === data && x.staff === st.id && (x.tipo === 'blocco' || x.tipo === 'assenza') && ini < x.fine && x.ini < fine);
     if (blk && !await conferma(blk.tipo === 'assenza' ? st.nome + ' è segnato assente' : 'Fascia bloccata', 'Inserire comunque l’appuntamento?', 'Inserisci comunque', 'No')) return;
     if (!scelto && telN(tel)) scelto = CL.find(c => telN(c.tel) && telN(c.tel) === telN(tel)) || null;
-    const id = nid('m'), tot = sv.reduce((a, s) => a + prezzoNum(s.prezzo), 0);
+    const id = nid('m'), pks = pacDelCliente(scelto ? scelto.uid : 'manuale', tel), pac = [];
+    /* servizi compresi in un pacchetto attivo del cliente: l'appuntamento resta collegato al pacchetto */
+    sv.forEach(s => { const pk = PAC.copre(pks, s.id, data, P, id); if (pk) pac.push({ serv: s.id, id: pk.id }); });
+    const tot = sv.filter(s => !pac.some(x => x.serv === s.id)).reduce((a, s) => a + prezzoNum(s.prezzo), 0);
     const rec = { id, uid: scelto ? scelto.uid : 'manuale', orig: 'salone', nome, cogn: $('nCogn').value.trim(), tel, mail: scelto ? scelto.mail || '' : '', note: $('nNote').value.trim(), data, ini, fine, dur, staff: st.id, staffNome: st.nome, servizi: sv.map(s => ({ id: s.id, nome: s.nome, prezzo: s.prezzo, durata: s.durata })), prezzo: tot + ' €', stato: 'ok', creata: Date.now(), agg: Date.now() };
-    try { const w = writeBatch(db); w.set(doc(colP, id), rec); w.set(doc(colB, id), { data, ini, fine, staff: st.id }); await w.commit(); storicoAggiorna(id, () => cp(rec)); chiudi(); giorno = data; toast(scelto ? 'Salvato: ' + scelto.nome + ' lo vede nella sua app' : 'Appuntamento salvato'); render(); }
+    if (pac.length) rec.pac = pac;
+    try { const w = writeBatch(db); w.set(doc(colP, id), rec); w.set(doc(colB, id), { data, ini, fine, staff: st.id }); await w.commit(); storicoAggiorna(id, () => cp(rec)); chiudi(); giorno = data; toast((scelto ? 'Salvato: ' + scelto.nome + ' lo vede nella sua app' : 'Appuntamento salvato') + (pac.length ? ' · compreso nel pacchetto' : '')); render(); }
     catch (e) { $('nErr').textContent = 'Salvataggio non riuscito.'; }
   };
 }
 /* Collega da solo gli appuntamenti inseriti a mano al cliente che si registra con lo stesso numero */
 let collegando = false;
 async function collega() {
+  collegaPacchetti();
   if (collegando || !P.length || !CL.length) return;
   const oggiK = iso(new Date()), w = writeBatch(db); let n = 0;
   P.forEach(b => { if (b.uid !== 'manuale' || b.stato === 'annullata' || b.data < oggiK || !telN(b.tel)) return;
@@ -406,7 +441,7 @@ function elencoClienti() {
 let mostraCl = 150;
 function vClienti() {
   $('azioni').innerHTML = '<button class="bt" id="ricar" title="Riscarica da Firebase clienti, punti e storico salvati su questo dispositivo">↻ Ricarica dati</button> <button class="bt" id="imp">⬆ Importa da CSV</button>';
-  $('ricar').onclick = async () => { if (await conferma('Ricaricare tutti i dati?', 'Usalo solo se qualcosa sembra non aggiornato: riscarica da Firebase agenda, clienti e appuntamenti dell’ultimo mese.', 'Ricarica', 'Annulla')) ricaricaTutto(); else render(); };
+  $('ricar').onclick = async () => { if (await conferma('Ricaricare tutti i dati?', 'Usalo solo se qualcosa sembra non aggiornato: riscarica da Firebase agenda, clienti, pacchetti e appuntamenti dell’ultimo mese.', 'Ricarica', 'Annulla')) ricaricaTutto(); else render(); };
   $('imp').onclick = importa;
   let L = elencoClienti().sort((a, b) => a.nome.localeCompare(b.nome, 'it'));
   if (filtroCl) { const q = filtroCl.toLowerCase(), qt = telN(filtroCl); L = L.filter(x => (x.nome + ' ' + x.mail).toLowerCase().includes(q) || (qt && telN(x.tel).includes(qt))); }
@@ -804,7 +839,7 @@ function vFidelity() {
   ({ giornata: fGiornata, clienti: fClienti, impostazioni: fImpostazioni, regolamento: fRegolamento })[fTab]();
 }
 
-/* --- Conferma giornata: chi è venuto prende i punti dello scaglione e i bonus spuntati --- */
+/* --- Conferma giornata: con "Servizio eseguito" il cliente prende i punti dello scaglione e i bonus spuntati, e i servizi del pacchetto si scalano --- */
 function fGiornata() {
   const f = fidC(), oggiK = iso(new Date());
   const L = attive().filter(b => b.data === fGiorno).sort((a, b) => a.ini - b.ini);
@@ -813,48 +848,75 @@ function fGiornata() {
   const giorniAperti = [...new Set(attive().filter(b => b.data <= oggiK && b.data >= da60 && contaApp(b) && !b.presenza).map(b => b.data))].sort().reverse();
   const conf = L.filter(b => b.presenza === 'si'), dati = FM.filter(m => L.some(b => b.id === m.pren)).reduce((a, m) => a + m.punti, 0);
   const sposta = n => { const d = new Date(fGiorno + 'T12:00'); d.setDate(d.getDate() + n); fGiorno = iso(d); render(); };
-  $('fCorpo').innerHTML = `<p class="hint">A fine giornata segna chi è venuto: i punti si calcolano dall’importo speso (puoi correggerlo) secondo gli scaglioni, più i bonus che spunti. Solo i clienti registrati nell’app ricevono punti.</p>
+  $('fCorpo').innerHTML = `<p class="hint">A fine giornata segna i servizi eseguiti e chi non si è presentato: i punti si calcolano dall’importo speso (puoi correggerlo) secondo gli scaglioni, più i bonus che spunti. Solo i clienti registrati nell’app ricevono punti. I servizi compresi in un pacchetto si scalano dal pacchetto con “Servizio eseguito”.</p>
    <div class="bar"><button class="bt sm" id="fPrima">‹</button><input type="date" id="fG" value="${fGiorno}" style="max-width:180px"><button class="bt sm" id="fDopo">›</button><button class="bt sm" id="fOggi">Oggi</button><b style="font:400 1.25rem 'Fraunces',serif;color:var(--head);text-transform:capitalize">${esc(dataLunga(fGiorno))}</b></div>
    ${giorniAperti.length ? `<div class="card" style="padding:12px 14px"><b style="display:block;margin-bottom:6px">Giorni da confermare</b><div class="optabs" style="margin:0;padding:0;flex-wrap:wrap">${giorniAperti.slice(0, 20).map(k => `<button class="sm" data-fg="${k}" aria-pressed="${k === fGiorno}" style="padding:6px 12px">${new Date(k + 'T12:00').toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' })} <small>${attive().filter(b => b.data === k && contaApp(b) && !b.presenza).length}</small></button>`).join('')}</div></div>` : ''}
-   <div class="stat"><div><b>${L.length}</b><span>appuntamenti</span></div><div><b>${conf.length}</b><span>venuti</span></div><div><b>${L.filter(b => b.presenza === 'no').length}</b><span>non venuti</span></div><div><b>${dati}</b><span>punti assegnati</span></div></div>
+   <div class="stat"><div><b>${L.length}</b><span>appuntamenti</span></div><div><b>${conf.length}</b><span>servizi eseguiti</span></div><div><b>${L.filter(b => b.presenza === 'no').length}</b><span>non presentati</span></div><div><b>${dati}</b><span>punti assegnati</span></div></div>
    ${L.length ? L.map(fRiga).join('') : '<div class="card"><p class="hint" style="margin:0">Nessun appuntamento in questo giorno.</p></div>'}`;
   $('fPrima').onclick = () => sposta(-1); $('fDopo').onclick = () => sposta(1); $('fOggi').onclick = () => { fGiorno = oggiK; render(); };
   $('fG').onchange = e => { if (e.target.value) { fGiorno = e.target.value; render(); } };
   $('fCorpo').querySelectorAll('[data-fg]').forEach(b => b.onclick = () => { fGiorno = b.dataset.fg; render(); });
   $('fCorpo').querySelectorAll('[data-fimp]').forEach(el => el.oninput = () => {
-    const id = el.dataset.fimp, v = parseFloat(String(el.value).replace(',', '.')); (fBozza[id] = fBozza[id] || {}).importo = el.value;
+    const id = el.dataset.fimp, v = parseFloat(String(el.value).replace(',', '.')), z = fBozza[id] = fBozza[id] || {}; z.importo = el.value; z.impMan = true;
     $('fp_' + id).textContent = puntiTxt(window.FID.puntiPer(isNaN(v) ? 0 : v, f));
   });
   $('fCorpo').querySelectorAll('[data-fbon]').forEach(el => el.onchange = () => { const [id, bid] = el.dataset.fbon.split('|'); const z = fBozza[id] = fBozza[id] || {}; z.bonus = z.bonus || {}; z.bonus[bid] = el.checked; });
+  /* servizio dal pacchetto sì/no: l'importo per i punti si ricalcola (se non l'hai scritto tu) */
+  $('fCorpo').querySelectorAll('[data-fpac]').forEach(el => el.onchange = () => {
+    const [id, serv] = el.dataset.fpac.split('|'), b = P.find(x => x.id === id), z = fBozza[id] = fBozza[id] || {}; if (!b) return;
+    z.pac = z.pac || {}; z.pac[serv] = el.checked;
+    if (!z.impMan) z.importo = String(importoPren(b, usaDefault(b, coperturaPren(b), z)));
+    render();
+  });
   $('fCorpo').querySelectorAll('[data-fsi]').forEach(b => b.onclick = () => segnaPresenza(b.dataset.fsi, 'si'));
   $('fCorpo').querySelectorAll('[data-fno]').forEach(b => b.onclick = () => segnaPresenza(b.dataset.fno, 'no'));
   $('fCorpo').querySelectorAll('[data-freset]').forEach(b => b.onclick = () => segnaPresenza(b.dataset.freset, ''));
   $('fCorpo').querySelectorAll('[data-fcl]').forEach(b => b.onclick = () => schedaPunti(b.dataset.fcl));
 }
+/* importo proposto: quello scritto, quello già confermato, oppure i servizi (quelli del pacchetto valgono la quota o zero) */
+function importoProposto(b, z, cop) {
+  if (z.importo !== undefined) return z.importo;
+  if (b.importo !== undefined && b.presenza === 'si') return b.importo;
+  return cop.length ? importoPren(b, usaDefault(b, cop, z)) : (b.importo !== undefined ? b.importo : prezzoNum(b.prezzo));
+}
 function fRiga(b) {
-  const f = fidC(), app = contaApp(b), z = fBozza[b.id] || {};
-  const imp = z.importo !== undefined ? z.importo : (b.importo !== undefined ? b.importo : prezzoNum(b.prezzo));
+  const f = fidC(), app = contaApp(b), z = fBozza[b.id] || {}, cop = coperturaPren(b), usa = usaDefault(b, cop, z);
+  const imp = importoProposto(b, z, cop);
   const impN = parseFloat(String(imp).replace(',', '.')) || 0;
-  const mv = FM.filter(m => m.pren === b.id), vis = mv.find(m => m.tipo === 'visita'), bonusDati = mv.filter(m => m.tipo === 'bonus');
-  const st = b.presenza === 'si' ? `<span class="fst si">✓ Venuto · ${puntiTxt(mv.reduce((a, m) => a + m.punti, 0))}</span>` : b.presenza === 'no' ? '<span class="fst no">✗ Non venuto</span>' : '<span class="fst">Da confermare</span>';
+  const mv = FM.filter(m => m.pren === b.id), bonusDati = mv.filter(m => m.tipo === 'bonus');
+  const st = b.presenza === 'si' ? `<span class="fst si">✓ Servizio eseguito${app ? ' · ' + puntiTxt(mv.reduce((a, m) => a + m.punti, 0)) : ''}</span>` : b.presenza === 'no' ? '<span class="fst no">✗ Non presentato</span>' : '<span class="fst">Da confermare</span>';
   const bon = (f.bonus || []).map(x => {
     const preso = bonusDati.some(m => m.bonus === x.id), spunt = z.bonus && z.bonus[x.id] !== undefined ? z.bonus[x.id] : preso;
     const pieno = x.maxMese && window.FID.usiMese(FM, b.uid, x.id, b.data, 'b_' + b.id + '_' + x.id) >= x.maxMese;
     return `<label class="fbon${pieno && !preso ? ' off' : ''}"><input type="checkbox" data-fbon="${b.id}|${esc(x.id)}" ${spunt ? 'checked' : ''} ${pieno && !preso ? 'disabled' : ''}>${esc(x.nome)} <b>+${x.punti}</b>${pieno && !preso ? ' <small>già dato questo mese</small>' : ''}</label>`;
   }).join('');
+  const pac = cop.map(c => `<label class="fbon${c.ok ? '' : ' off'}"><input type="checkbox" data-fpac="${b.id}|${esc(c.serv)}" ${c.ok && usa.includes(c) ? 'checked' : ''} ${c.ok ? '' : 'disabled'}>📦 ${esc(c.nome)} dal pacchetto “${esc(c.pk ? c.pk.titolo : '')}” ${c.ok ? `<small>${c.usato ? 'già scalato' : 'ancora disponibili: ' + c.resta}${c.pk.punti ? '' : ' · senza punti'}</small>` : `<small>${esc(c.motivo)}: si paga a prezzo normale</small>`}</label>`).join('');
   return `<div class="card friga${b.presenza ? ' ' + (b.presenza === 'si' ? 'ok' : 'ko') : ''}">
     <div class="fte">${avatar({ nome: b.nome + ' ' + (b.cogn || ''), foto: (CL.find(c => c.uid === b.uid) || {}).foto })}<div style="flex:1;min-width:0"><b>${esc(b.nome)} ${esc(b.cogn || '')}</b>${app ? ` <button class="lnk" data-fcl="${esc(b.uid)}">${saldoDi(b.uid).saldo} punti</button>` : ' <span class="tag">non registrato</span>'}<small>${hm(b.ini)} · ${esc(b.staffNome || '')} · ${esc(b.servizi.map(x => x.nome).join(', '))}</small></div>${st}</div>
-    ${app ? `<div class="fimp"><label>Speso €<input inputmode="decimal" data-fimp="${b.id}" value="${esc(imp)}"></label><span class="fpt" id="fp_${b.id}">${puntiTxt(window.FID.puntiPer(impN, f))}</span></div>${bon ? `<div class="fbons">${bon}</div>` : ''}` : '<p class="hint" style="margin:8px 0 0">Non ha l’app: puoi segnare la presenza, ma non riceve punti.</p>'}
-    <div class="faz">${b.presenza ? `<button class="bt sm" data-freset="${b.id}">↺ Da confermare</button>` : ''}<button class="bt sm no" data-fno="${b.id}" ${b.presenza === 'no' ? 'disabled' : ''}>✗ Non venuto</button><button class="bt sm pri" data-fsi="${b.id}">${b.presenza === 'si' ? 'Aggiorna punti' : '✓ Venuto'}</button></div></div>`;
+    ${pac ? `<div class="fbons kpren">${pac}</div>` : ''}
+    ${app ? `<div class="fimp"><label>Speso €<input inputmode="decimal" data-fimp="${b.id}" value="${esc(imp)}"></label><span class="fpt" id="fp_${b.id}">${puntiTxt(window.FID.puntiPer(impN, f))}</span>${usa.length ? `<small class="hint" style="margin:0 0 10px">i servizi del pacchetto contano ${usa.some(c => c.pk.punti) ? 'la quota del pacchetto' : 'zero'}</small>` : ''}</div>${bon ? `<div class="fbons">${bon}</div>` : ''}` : '<p class="hint" style="margin:8px 0 0">Non ha l’app: puoi segnare il servizio, ma non riceve punti.</p>'}
+    <div class="faz">${b.presenza ? `<button class="bt sm" data-freset="${b.id}">↺ Da confermare</button>` : ''}<button class="bt sm no" data-fno="${b.id}" ${b.presenza === 'no' ? 'disabled' : ''}>✗ Non presentato</button><button class="bt sm pri" data-fsi="${b.id}">${b.presenza === 'si' ? 'Aggiorna' : '✓ Servizio eseguito'}</button></div></div>`;
 }
 async function segnaPresenza(id, val) {
   const b = P.find(x => x.id === id); if (!b) return;
   if (!PL.some(x => x.id === id) && !await aggiornatoDaServer(b)) return;
   const f = fidC(), z = fBozza[id] || {}, w = writeBatch(db), mv = FM.filter(m => m.pren === id), ora = Date.now(); let modP = null;
+  /* pacchetti: con "Servizio eseguito" si scalano i servizi scelti; con "Non presentato" o "Da confermare" tornano disponibili */
+  const cop = coperturaPren(b), usa = val === 'si' ? usaDefault(b, cop, z) : [], persi = val === 'si' ? cop.filter(c => c.collegato && !c.ok) : [];
+  const toccati = new Set(PK.filter(pk => (pk.usi || []).some(u => u.pren === id)).map(pk => pk.id)); usa.forEach(c => toccati.add(c.pk.id));
+  toccati.forEach(pid => {
+    const pk = PK.find(x => x.id === pid); if (!pk) return;
+    const usi = (pk.usi || []).filter(u => u.pren !== id).concat(usa.filter(c => c.pk.id === pid).map(c => ({ pren: id, serv: c.serv, data: b.data })));
+    const dopo = Object.assign({}, pk, { usi }), mod = { usi, agg: ora };
+    if (pk.stato === 'attivo' && PAC.finito(dopo)) { mod.stato = 'esaurito'; mod.finitoIl = ora; contoPac(w, pk, -1); }
+    else if (pk.stato === 'esaurito' && !PAC.finito(dopo)) { mod.stato = 'attivo'; mod.finitoIl = deleteField(); contoPac(w, pk, +1); }
+    w.update(doc(colK, pid), mod);
+  });
   if (!val) { modP = x => { delete x.presenza; delete x.confermataIl; }; w.update(doc(colP, id), { presenza: deleteField(), confermataIl: deleteField(), agg: ora }); mv.forEach(m => w.set(doc(colF, m.id), { annullato: true, punti: 0, agg: Date.now() }, { merge: true })); }
   else if (val === 'no') { modP = x => Object.assign(x, { presenza: 'no', confermataIl: ora }); w.update(doc(colP, id), { presenza: 'no', confermataIl: ora, agg: ora }); mv.forEach(m => w.set(doc(colF, m.id), { annullato: true, punti: 0, agg: Date.now() }, { merge: true })); }
   else {
-    const raw = z.importo !== undefined ? z.importo : (b.importo !== undefined ? b.importo : prezzoNum(b.prezzo)), imp = Math.max(0, parseFloat(String(raw).replace(',', '.')) || 0);
+    const raw = z.importo !== undefined ? z.importo : (b.importo !== undefined && b.presenza === 'si' ? b.importo : cop.length ? importoPren(b, usa) : (b.importo !== undefined ? b.importo : prezzoNum(b.prezzo)));
+    const imp = Math.max(0, parseFloat(String(raw).replace(',', '.')) || 0);
     modP = x => Object.assign(x, { presenza: 'si', confermataIl: ora, importo: imp }); w.update(doc(colP, id), { presenza: 'si', confermataIl: ora, importo: imp, agg: ora });
     if (contaApp(b)) {
       const p = window.FID.puntiPer(imp, f), vid = 'v_' + id;
@@ -867,8 +929,11 @@ async function segnaPresenza(id, val) {
       });
     }
   }
-  try { await w.commit(); storicoAggiorna(id, x => { if (!x) return null; modP(x); return x; }); delete fBozza[id]; toast(val === 'si' ? 'Presenza confermata' : val === 'no' ? 'Segnato come non venuto' : 'Tornato da confermare'); }
-  catch (e) { toast(e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase (sezione punti).' : 'Non riuscito (' + (e.code || e.message) + ').'); }
+  try {
+    await w.commit(); storicoAggiorna(id, x => { if (!x) return null; modP(x); return x; }); delete fBozza[id];
+    toast(val === 'si' ? 'Servizio eseguito' + (usa.length ? ' · scalato dal pacchetto' : '') + (persi.length ? ' · ' + persi.map(c => c.nome).join(', ') + ' si paga a prezzo normale (' + persi[0].motivo + ')' : '') : val === 'no' ? 'Segnato come non presentato' : 'Tornato da confermare');
+  }
+  catch (e) { toast(e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase (sezioni punti e pacchetti).' : 'Non riuscito (' + (e.code || e.message) + ').'); }
 }
 
 /* --- Punti clienti: saldo di ognuno, premi, bonus e correzioni --- */
@@ -955,6 +1020,243 @@ function fRegolamento() {
   $('fReg').oninput = () => { f.regolamento = $('fReg').value; segna(); ant(); };
   $('fStd').onclick = () => { $('fReg').value = window.APP_SEED.regolamentoFid; f.regolamento = ''; segna(); ant(); };
 }
+
+/* ---------- PACCHETTI DI SERVIZI: pacchetti dei clienti, catalogo, promozioni, regolamento ----------
+   Il cliente richiede il pacchetto dall'app e lo paga in salone entro 7 giorni; con "Pagato" parte la durata.
+   I servizi si scalano con "Servizio eseguito" (Fidelity → Conferma giornata, o dall'appuntamento in agenda). */
+let kTab = 'clienti', kFiltro = 'richiesto', kQ = '';
+const KTAB = { clienti: 'Pacchetti dei clienti', catalogo: 'Catalogo', promo: 'Promozioni', regolamento: 'Regolamento' };
+const pacC = () => Object.assign(cp(window.APP_SEED.pacchetti), C.pacchetti || {});
+const pacD = () => { if (!D.pacchetti) D.pacchetti = cp(window.APP_SEED.pacchetti); const k = D.pacchetti; k.catalogo = k.catalogo || []; k.promo = k.promo || []; return k; };
+const catDi = id => (pacC().catalogo || []).find(x => x.id === id);
+const PAC = window.PAC;
+const kStato = pk => { const oggiK = iso(new Date()); if (pk.stato === 'richiesto') return pk.richiesto && PAC.entro(pk) < Date.now() ? 'scaduta' : 'richiesto'; if (pk.stato === 'attivo') return PAC.finito(pk) ? 'esaurito' : PAC.scaduto(pk, oggiK) ? 'scaduto' : 'attivo'; return pk.stato; };
+const KSTATI = { richiesto: ['Da pagare', ''], scaduta: ['Non pagato in tempo', 'no'], attivo: ['Attivo', 'si'], esaurito: ['Esaurito', ''], scaduto: ['Scaduto', 'no'], annullato: ['Annullato', 'no'] };
+const dataDi = v => iso(new Date(PAC.ms(v)));
+/* pacchetti di un cliente: per account dell'app, oppure per telefono se assegnato al banco a chi non ha l'app */
+const pacDelCliente = (uid, tel) => PK.filter(pk => (uid && uid !== 'manuale' && pk.uid === uid) || (telN(tel) && pk.uid === 'manuale' && telN(pk.tel) === telN(tel)));
+/* prezzo giusto di una richiesta: dal catalogo, con la promozione valida il giorno della richiesta (data del server di Firebase).
+   Il prezzo resta bloccato se paga entro 7 giorni; dopo vale il prezzo di oggi. Quello scritto dall'app non conta. */
+function prezzoGiusto(pk) {
+  const k = catDi(pk.pac); if (!k) return null;
+  const g = pk.richiesto && PAC.entro(pk) >= Date.now() ? dataDi(pk.richiesto) : iso(new Date()), p = PAC.prezzo(k, pacC().promo, g);
+  return { k, unit: p.prezzo, tot: PAC.tondo(p.prezzo * (pk.qta || 1)), promo: p.promo ? p.promo.nome : '' };
+}
+/* limite per cliente: pacchetti uguali già attivi + questo */
+function limiteSuperato(pk) {
+  const k = catDi(pk.pac); if (!k || !(k.maxCliente > 0)) return '';
+  const n = PK.filter(x => x.id !== pk.id && x.pac === pk.pac && x.uid === pk.uid && pk.uid !== 'manuale' && kStato(x) === 'attivo').reduce((a, x) => a + (x.qta || 1), 0) + (pk.qta || 1);
+  return n > k.maxCliente ? 'Con questo il cliente avrebbe ' + n + ' pacchetti “' + k.nome + '” attivi: il limite è ' + k.maxCliente + '.' : '';
+}
+/* conto dei pacchetti richiesti + attivi di un cliente (serve alle regole di Firebase per il limite) */
+const contoPac = (w, pk, segno) => { if (pk.uid && pk.uid !== 'manuale' && pk.pac) w.set(doc(colKC, pk.uid), { [pk.pac]: increment(segno * (pk.qta || 1)) }, { merge: true }); };
+const vociHtml = pk => `<div class="kvoci">${(pk.voci || []).map(v => { const u = PAC.usati(pk, v.serv), pr = PAC.prenotati(pk, v.serv, P); return `<span class="chip"><b>${esc(v.nome)}</b>: restano ${Math.max(0, v.tot - u)} su ${v.tot}${pr ? ' · ' + pr + ' prenotat' + (pr === 1 ? 'o' : 'i') : ''}</span>`; }).join('')}</div>`;
+const errK = e => e && e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase (sezione pacchetti).' : 'Non riuscito (' + ((e && (e.code || e.message)) || 'errore') + ').';
+
+function vPacchetti() {
+  $('vista').innerHTML = `<div class="optabs">${Object.entries(KTAB).map(([k, t]) => `<button data-kt="${k}" aria-pressed="${k === kTab}">${t}</button>`).join('')}</div><div id="kCorpo"></div>`;
+  $('vista').querySelectorAll('[data-kt]').forEach(b => b.onclick = async () => {
+    if (sporco && !await conferma('Modifiche non salvate', 'Vuoi uscire senza salvare?', 'Esci senza salvare', 'Resta')) return;
+    sporco = false; D = cp(C); kTab = b.dataset.kt; render();
+  });
+  ({ clienti: kClienti, catalogo: kCatalogo, promo: kPromo, regolamento: kRegolamento })[kTab]();
+}
+
+/* --- Pacchetti dei clienti: da pagare, attivi, finiti --- */
+function kClienti() {
+  $('azioni').innerHTML = '<button class="bt pri" id="kAss">+ Assegna pacchetto</button>';
+  $('kAss').onclick = () => assegnaPac();
+  const gruppi = { richiesto: ['richiesto'], attivo: ['attivo'], finiti: ['esaurito', 'scaduto', 'annullato', 'scaduta'] };
+  const L0 = PK.map(pk => ({ pk, st: kStato(pk) })), conta = g => L0.filter(x => gruppi[g].includes(x.st)).length;
+  let L = L0.filter(x => gruppi[kFiltro].includes(x.st));
+  if (kQ) { const q = kQ.toLowerCase(), qt = telN(kQ); L = L.filter(x => ((x.pk.nome || '') + ' ' + (x.pk.cogn || '') + ' ' + (x.pk.titolo || '') + ' ' + (x.pk.mail || '')).toLowerCase().includes(q) || (qt && telN(x.pk.tel).includes(qt))); }
+  const ordine = { richiesto: (a, b) => PAC.ms(b.pk.richiesto) - PAC.ms(a.pk.richiesto), attivo: (a, b) => (a.pk.scade || '9999').localeCompare(b.pk.scade || '9999') || PAC.ms(b.pk.pagatoIl) - PAC.ms(a.pk.pagatoIl), finiti: (a, b) => (PAC.ms(b.pk.finitoIl || b.pk.annullatoIl || b.pk.agg)) - (PAC.ms(a.pk.finitoIl || a.pk.annullatoIl || a.pk.agg)) };
+  L.sort(ordine[kFiltro]);
+  $('kCorpo').innerHTML = `${!(pacC().catalogo || []).length ? '<div class="card"><p class="hint" style="margin:0">Non hai ancora pacchetti nel catalogo: creali in <b>Catalogo</b>. I clienti li vedranno nell’app e li potranno richiedere.</p></div>' : ''}
+   <div class="bar"><div class="optabs st" style="margin:0">${[['richiesto', 'Da pagare'], ['attivo', 'Attivi'], ['finiti', 'Finiti']].map(([k, t]) => `<button data-kf="${k}" aria-pressed="${k === kFiltro}">${t}<small>${conta(k)}</small></button>`).join('')}</div><input id="kQ" type="search" placeholder="Cerca cliente o pacchetto" value="${esc(kQ)}" style="max-width:300px"></div>
+   ${L.length ? L.slice(0, 200).map(x => kRiga(x.pk, x.st)).join('') : `<div class="card"><p class="hint" style="margin:0">${{ richiesto: 'Nessuna richiesta da pagare.', attivo: 'Nessun pacchetto attivo.', finiti: 'Nessun pacchetto finito.' }[kFiltro]}</p></div>`}`;
+  $('kCorpo').querySelectorAll('[data-kf]').forEach(b => b.onclick = () => { kFiltro = b.dataset.kf; render(); });
+  $('kQ').oninput = e => { kQ = e.target.value; const pos = e.target.selectionStart; render(); $('kQ').focus(); $('kQ').setSelectionRange(pos, pos); };
+  $('kCorpo').querySelectorAll('[data-kpag]').forEach(b => b.onclick = () => pagaPac(PK.find(x => x.id === b.dataset.kpag)));
+  $('kCorpo').querySelectorAll('[data-kann]').forEach(b => b.onclick = () => annullaPac(PK.find(x => x.id === b.dataset.kann)));
+  $('kCorpo').querySelectorAll('[data-ksto]').forEach(b => b.onclick = () => utilizziPac(PK.find(x => x.id === b.dataset.ksto)));
+}
+function kRiga(pk, st) {
+  const [stT, stC] = KSTATI[st] || [st, ''], chi = ((pk.nome || '') + ' ' + (pk.cogn || '')).trim() || pk.mail || 'Cliente', app = pk.uid && pk.uid !== 'manuale';
+  let corpo = '';
+  if (pk.stato === 'richiesto') {
+    const g = prezzoGiusto(pk), oltre = limiteSuperato(pk);
+    corpo = `<small class="kinfo">Richiesto${pk.richiesto ? ' il ' + PAC.dataTxt(dataDi(pk.richiesto)) : ''} · ${st === 'scaduta' ? 'non pagato entro ' + PAC.GIORNI_PAGA + ' giorni: si annulla da solo' : 'da pagare entro il ' + PAC.dataTxt(dataDi(PAC.entro(pk)))}</small>
+      <div class="kvoci">${(g ? PAC.vociDi(g.k, pk.qta || 1, C.servizi) : pk.voci || []).map(v => `<span class="chip">${esc(v.nome)} ×${v.tot}</span>`).join('')}</div>
+      ${g ? `<p class="kprezzo"><b>${PAC.euro(g.tot)}</b>${g.promo ? ` <span class="tag">${esc(g.promo)}</span>` : ''} <small>· ${esc(PAC.durataTxt(g.k.giorni, pk.qta))}</small>${Math.abs((Number(pk.prezzo) || 0) - g.tot) > 0.009 ? `<span class="kwarn">⚠ Nell’app risultava ${PAC.euro(pk.prezzo)}: vale il prezzo del catalogo</span>` : ''}</p>` : '<p class="kwarn">⚠ Questo pacchetto non è più nel catalogo: non si può attivare. Annulla la richiesta.</p>'}
+      ${oltre ? `<p class="kwarn">⚠ ${esc(oltre)}</p>` : ''}`;
+  } else {
+    const pag = pk.pagatoIl ? ' · pagato il ' + PAC.dataTxt(dataDi(pk.pagatoIl)) + (pk.prezzo != null ? ', ' + PAC.euro(pk.prezzo) : '') : '';
+    const quando = pk.stato === 'annullato' ? 'Annullato' + (pk.annullatoDa === 'cliente' ? ' dal cliente' : pk.annullatoDa === 'scadenza' ? ': non pagato entro ' + PAC.GIORNI_PAGA + ' giorni' : ' dal salone') + (pk.annullatoIl ? ' il ' + PAC.dataTxt(dataDi(pk.annullatoIl)) : '')
+      : pk.scade ? (st === 'scaduto' ? 'Scaduto il ' : 'Valido fino al ') + PAC.dataTxt(pk.scade) : 'Valido fino a esaurimento';
+    corpo = (pk.stato === 'annullato' && !pk.pagatoIl ? '' : vociHtml(pk)) + `<small class="kinfo">${quando}${pag}${pk.punti ? ' · con punti Fidelity' : ''}</small>`;
+  }
+  const az = pk.stato === 'richiesto' ? `<button class="bt sm no" data-kann="${esc(pk.id)}">Annulla richiesta</button><button class="bt sm pri" data-kpag="${esc(pk.id)}" ${prezzoGiusto(pk) ? '' : 'disabled'}>✓ Pagato</button>`
+    : (pk.pagatoIl ? `<button class="bt sm" data-ksto="${esc(pk.id)}">Utilizzi</button>` : '') + (st === 'attivo' ? `<button class="bt sm no" data-kann="${esc(pk.id)}">Annulla pacchetto</button>` : '');
+  return `<div class="card friga${st === 'attivo' ? ' ok' : ['annullato', 'scaduta', 'scaduto'].includes(st) ? ' ko' : ''}"><div class="fte">${avatar({ nome: chi, foto: (CL.find(c => c.uid === pk.uid) || {}).foto })}<div style="flex:1;min-width:0"><b>${esc(chi)}</b>${app ? '' : ' <span class="tag">senza app</span>'}<small>${esc(pk.titolo || 'Pacchetto')}${pk.qta > 1 ? ' ×' + pk.qta : ''}${pk.tel ? ' · ' + esc(pk.tel) : ''}</small></div><span class="fst ${stC}">${stT}</span></div>${corpo}${az ? `<div class="faz">${az}</div>` : ''}</div>`;
+}
+async function pagaPac(pk) {
+  if (!pk) return; const g = prezzoGiusto(pk); if (!g) return;
+  const oggiK = iso(new Date()), gg = (g.k.giorni || 0) * (pk.qta || 1), oltre = limiteSuperato(pk), chi = ((pk.nome || '') + ' ' + (pk.cogn || '')).trim();
+  if (!await conferma('Pacchetto pagato?', chi + ' – ' + g.k.nome + (pk.qta > 1 ? ' ×' + pk.qta : '') + ': ' + PAC.euro(g.tot) + (g.promo ? ' (' + g.promo + ')' : '') + '. Da oggi è attivo ' + (gg > 0 ? 'fino al ' + PAC.dataTxt(PAC.piuGiorni(oggiK, gg)) : 'fino a esaurimento') + '.' + (oltre ? ' Attenzione: ' + oltre : ''), 'Sì, pagato', 'Annulla')) return;
+  const ora = Date.now(), mod = { stato: 'attivo', pagatoIl: ora, voci: PAC.vociDi(g.k, pk.qta || 1, C.servizi), giorni: gg, punti: !!g.k.punti, prezzo: g.tot, promo: g.promo, titolo: g.k.nome, agg: ora };
+  if (gg > 0) mod.scade = PAC.piuGiorni(oggiK, gg);
+  try { const w = writeBatch(db); w.update(doc(colK, pk.id), mod); await w.commit(); toast('Pacchetto attivo ✓'); }
+  catch (e) { toast(errK(e)); }
+}
+async function annullaPac(pk) {
+  if (!pk) return; const att = pk.stato === 'attivo';
+  if (!await conferma(att ? 'Annullare il pacchetto?' : 'Annullare la richiesta?', att ? 'Il cliente non potrà più usare i servizi rimasti. Un eventuale rimborso lo gestisci tu in salone.' : 'Il cliente vedrà nell’app che la richiesta è stata annullata.', 'Sì, annulla', 'No')) return;
+  const ora = Date.now(), w = writeBatch(db);
+  w.update(doc(colK, pk.id), { stato: 'annullato', annullatoIl: ora, annullatoDa: 'salone', finitoIl: ora, agg: ora }); contoPac(w, pk, -1);
+  try { await w.commit(); toast(att ? 'Pacchetto annullato' : 'Richiesta annullata'); } catch (e) { toast(errK(e)); }
+}
+function utilizziPac(pk) {
+  if (!pk) return;
+  const usi = (pk.usi || []).slice().sort((a, b) => b.data.localeCompare(a.data)), nome = id => ((pk.voci || []).find(v => v.serv === id) || {}).nome || 'Servizio';
+  const pren = P.filter(b => b.stato !== 'annullata' && !b.presenza && (b.pac || []).some(x => x.id === pk.id)).sort((a, b) => (a.data + p2(a.ini)).localeCompare(b.data + p2(b.ini)));
+  finestra(`<h3>${esc(pk.titolo || 'Pacchetto')}${pk.qta > 1 ? ' ×' + pk.qta : ''}</h3><p class="hint" style="margin:0 0 8px">${esc(((pk.nome || '') + ' ' + (pk.cogn || '')).trim())}</p>${vociHtml(pk)}
+    <b style="display:block;margin:12px 0 4px">Servizi eseguiti</b>${usi.length ? usi.map(u => `<div class="li" style="padding:7px 0"><div class="t"><b style="font-weight:600">${esc(nome(u.serv))}</b><small style="text-transform:capitalize">${esc(dataLunga(u.data))}</small></div></div>`).join('') : '<p class="hint" style="margin:0">Ancora nessuno.</p>'}
+    ${pren.length ? `<b style="display:block;margin:12px 0 4px">Prenotati</b>${pren.map(b => `<div class="li" style="padding:7px 0"><div class="t"><b style="font-weight:600">${esc(b.pac.filter(x => x.id === pk.id).map(x => nome(x.serv)).join(', '))}</b><small style="text-transform:capitalize">${esc(dataLunga(b.data))}, ${hm(b.ini)}</small></div></div>`).join('')}` : ''}
+    <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="bt" id="kuX">Chiudi</button></div>`);
+  $('kuX').onclick = chiudi;
+}
+/* pacchetto dato al banco (comprato in negozio o da chi non usa l'app): è già pagato e parte da oggi */
+function assegnaPac() {
+  const cat = pacC().catalogo || []; let scelto = null;
+  if (!cat.length) { toast('Crea prima un pacchetto nel Catalogo.'); return; }
+  finestra(`<h3>Assegna un pacchetto</h3><p class="hint" style="margin:0 0 10px">Per chi lo compra e lo paga in salone: è attivo da subito.</p>
+   <label>Cerca cliente<input id="aCerca" placeholder="Cerca per nome o telefono" autocomplete="off"></label><div id="aRis" class="ris"></div><div id="aSel"></div>
+   <div class="grid2" style="margin-top:10px"><label>Nome<input id="aNome"></label><label>Cognome<input id="aCogn"></label></div>
+   <label style="margin-top:10px">Telefono<input id="aTel" type="tel"></label>
+   <div class="grid2" style="margin-top:10px"><label>Pacchetto<select id="aK">${cat.map(k => `<option value="${esc(k.id)}">${esc(k.nome)}${k.visibile === false ? ' (non visibile nell’app)' : ''}</option>`).join('')}</select></label><label>Quantità<input id="aQ" type="number" min="1" max="20" value="1"></label></div>
+   <p class="hint" id="aPr" style="margin:10px 0 0"></p><p class="err" id="aErr"></p>
+   <div style="display:flex;gap:8px;justify-content:flex-end"><button class="bt" id="aNo">Annulla</button><button class="bt pri" id="aOk">Assegna (pagato)</button></div>`);
+  const conto = () => { const k = cat.find(x => x.id === $('aK').value), q = Math.max(1, Math.min(20, parseInt($('aQ').value, 10) || 1)), p = PAC.prezzo(k, pacC().promo, iso(new Date()));
+    return { k, q, tot: PAC.tondo(p.prezzo * q), promo: p.promo ? p.promo.nome : '' }; };
+  const agg = () => { const c = conto(); $('aPr').innerHTML = `Prezzo: <b>${PAC.euro(c.tot)}</b>${c.promo ? ' (' + esc(c.promo) + ')' : ''} · ${esc(PAC.vociDi(c.k, c.q, C.servizi).map(v => v.nome + ' ×' + v.tot).join(', '))} · ${esc(PAC.durataTxt(c.k.giorni, c.q))}`; };
+  $('aK').onchange = agg; $('aQ').oninput = agg; agg();
+  const mostraSel = () => { $('aSel').innerHTML = scelto ? `<div class="scelto">${avatar(scelto)}<div class="t"><b>${esc(scelto.nome)} ${esc(scelto.cogn || '')}</b><small>Vedrà il pacchetto nella sua app</small></div><button class="ib" id="aTogli" aria-label="Togli cliente">✕</button></div>` : ''; if (scelto) $('aTogli').onclick = () => { scelto = null; mostraSel(); }; };
+  $('aCerca').oninput = e => {
+    const q = e.target.value.trim().toLowerCase(), tutti = CL.map(c => Object.assign({ k: 'u:' + c.uid }, c)).concat(RB.filter(r => !accountDi(r)).map(r => Object.assign({ k: 'r:' + r.id }, r)));
+    const l = q.length < 2 ? [] : tutti.filter(c => ((c.nome || '') + ' ' + (c.cogn || '') + ' ' + (c.tel || '')).toLowerCase().includes(q) || (telN(q) && telN(c.tel).includes(telN(q)))).slice(0, 6);
+    $('aRis').innerHTML = l.map(c => `<button class="ri" data-u="${esc(c.k)}">${avatar(c)}<span><b>${esc(c.nome || '')} ${esc(c.cogn || '')}${c.uid ? ' <span class="tag">app</span>' : ''}</b><small>${esc(c.tel || c.mail || '')}</small></span></button>`).join('');
+    $('aRis').querySelectorAll('[data-u]').forEach(b => b.onclick = () => { const c = tutti.find(x => x.k === b.dataset.u); scelto = c.uid ? c : null; $('aNome').value = c.nome || ''; $('aCogn').value = c.cogn || ''; $('aTel').value = c.tel || ''; $('aRis').innerHTML = ''; $('aCerca').value = ''; mostraSel(); });
+  };
+  $('aNo').onclick = chiudi;
+  $('aOk').onclick = async () => {
+    const nome = $('aNome').value.trim(), tel = $('aTel').value.trim(), c = conto();
+    if (!nome) return $('aErr').textContent = 'Scegli un cliente o scrivi il nome.';
+    if (!scelto && telN(tel)) scelto = CL.find(x => telN(x.tel) && telN(x.tel) === telN(tel)) || null;
+    if (!scelto && !telN(tel)) return $('aErr').textContent = 'Per chi non ha l’app serve il telefono: così il pacchetto si collega ai suoi appuntamenti.';
+    const ora = Date.now(), oggiK = iso(new Date()), gg = (c.k.giorni || 0) * c.q, id = nid('k');
+    const rec = { id, uid: scelto ? scelto.uid : 'manuale', nome, cogn: $('aCogn').value.trim(), tel, mail: scelto ? scelto.mail || '' : '', pac: c.k.id, titolo: c.k.nome, qta: c.q, voci: PAC.vociDi(c.k, c.q, C.servizi), giorni: gg, punti: !!c.k.punti, prezzo: c.tot, promo: c.promo, stato: 'attivo', richiesto: ora, pagatoIl: ora, orig: 'salone', agg: ora };
+    if (gg > 0) rec.scade = PAC.piuGiorni(oggiK, gg);
+    $('aOk').disabled = true;
+    try { const w = writeBatch(db); w.set(doc(colK, id), rec); contoPac(w, rec, +1); await w.commit(); chiudi(); kFiltro = 'attivo'; toast(scelto ? 'Assegnato: ' + scelto.nome + ' lo vede nella sua app' : 'Pacchetto assegnato'); render(); }
+    catch (e) { $('aOk').disabled = false; $('aErr').textContent = errK(e); }
+  };
+}
+
+/* --- Catalogo: i pacchetti che il salone propone --- */
+function kCatalogo() {
+  const k = pacD();
+  const servOpt = sel => C.categorie.map(c => { const l = C.servizi.filter(s => s.cat === c.id); return l.length ? `<optgroup label="${esc(c.nome)}">${l.map(s => `<option value="${s.id}" ${s.id === sel ? 'selected' : ''}>${esc(s.nome)} · ${esc(s.prezzo)}</option>`).join('')}</optgroup>` : ''; }).join('');
+  const quotaTxt = x => { const n = PAC.nServizi(x), lis = (x.voci || []).reduce((a, v) => a + (+v.qta || 0) * prezzoNum((C.servizi.find(s => s.id === v.serv) || {}).prezzo), 0);
+    return n ? `${n} servizi in tutto · quota ${PAC.euro(PAC.tondo((Number(x.prezzo) || 0) / n))} a servizio${lis ? ' · a prezzo di listino sarebbero ' + PAC.euro(lis) : ''}` : 'Aggiungi almeno un servizio.'; };
+  $('kCorpo').innerHTML = `<p class="hint">I pacchetti visibili compaiono nell’app: il cliente li richiede e li paga in salone entro ${PAC.GIORNI_PAGA} giorni. Se compra lo stesso pacchetto più volte insieme, servizi e giorni si sommano. Le modifiche valgono per le richieste nuove: chi ha già un pacchetto attivo tiene il suo. Ricordati di premere <b>Salva</b>.</p>
+   ${k.catalogo.map((x, i) => `<div class="card kcat">
+     <div class="kcat-top"><label class="sw"><input type="checkbox" data-k="pacchetti.catalogo.${i}.visibile" ${x.visibile !== false ? 'checked' : ''}> Visibile nell’app</label><button class="bt sm no" data-kdel="${i}">Elimina</button></div>
+     <div class="grid2"><label>Nome<input data-k="pacchetti.catalogo.${i}.nome" value="${esc(x.nome)}" maxlength="50" placeholder="es. Mese capelli perfetti"></label><label>Prezzo €<input type="number" min="0" step="0.5" data-k="pacchetti.catalogo.${i}.prezzo" data-n value="${x.prezzo}"></label></div>
+     <label style="margin-top:10px">Descrizione (facoltativa)<input data-k="pacchetti.catalogo.${i}.descr" value="${esc(x.descr || '')}" maxlength="160" placeholder="es. Quattro tagli da usare quando vuoi"></label>
+     <b class="ksub">Servizi compresi</b>
+     ${(x.voci || []).map((v, j) => `<div class="kvoce"><select data-kvs="${i}|${j}">${servOpt(v.serv)}</select><input type="number" min="1" max="99" data-k="pacchetti.catalogo.${i}.voci.${j}.qta" data-n value="${v.qta}" aria-label="Quantità"><button class="ib no" data-kvd="${i}|${j}" title="Togli">✕</button></div>`).join('')}
+     <button class="bt sm" data-kva="${i}">+ Aggiungi servizio</button>
+     <div class="grid2" style="margin-top:12px">
+      <label>Durata<select data-kdur="${i}"><option value="0" ${!(x.giorni > 0) ? 'selected' : ''}>Fino a esaurimento dei servizi</option><option value="1" ${x.giorni > 0 ? 'selected' : ''}>Un numero di giorni dal pagamento</option></select></label>
+      ${x.giorni > 0 ? `<label>Giorni dal pagamento<input type="number" min="1" max="730" data-k="pacchetti.catalogo.${i}.giorni" data-n value="${x.giorni}"></label>` : '<span></span>'}
+      <label>Quante volte si può avere<select data-klim="${i}"><option value="0" ${!(x.maxCliente > 0) ? 'selected' : ''}>Senza limite</option><option value="1" ${x.maxCliente > 0 ? 'selected' : ''}>Al massimo un numero di volte per cliente</option></select></label>
+      ${x.maxCliente > 0 ? `<label>Al massimo (richiesti + attivi insieme)<input type="number" min="1" max="20" data-k="pacchetti.catalogo.${i}.maxCliente" data-n value="${x.maxCliente}"></label>` : '<span></span>'}
+     </div>
+     <label class="sw" style="margin-top:12px"><input type="checkbox" data-k="pacchetti.catalogo.${i}.punti" ${x.punti ? 'checked' : ''}> Comprende i punti Fidelity (a ogni servizio eseguito, calcolati sulla quota)</label>
+     <p class="hint" data-kq="${i}" style="margin:6px 0 0">${quotaTxt(x)}</p>
+   </div>`).join('')}
+   <button class="bt pri" id="kNuovo">+ Nuovo pacchetto</button>`;
+  leggi($('kCorpo'));
+  $('kCorpo').addEventListener('input', () => $('kCorpo').querySelectorAll('[data-kq]').forEach(p => { const x = k.catalogo[+p.dataset.kq]; if (x) p.textContent = quotaTxt(x); }));
+  const ij = el => el.split('|').map(Number);
+  $('kCorpo').querySelectorAll('[data-kvs]').forEach(s => s.onchange = () => { const [i, j] = ij(s.dataset.kvs); k.catalogo[i].voci[j].serv = s.value; segna(); render(); });
+  $('kCorpo').querySelectorAll('[data-kvd]').forEach(b => b.onclick = () => { const [i, j] = ij(b.dataset.kvd); k.catalogo[i].voci.splice(j, 1); segna(); render(); });
+  $('kCorpo').querySelectorAll('[data-kva]').forEach(b => b.onclick = () => { const x = k.catalogo[+b.dataset.kva], libero = C.servizi.find(s => !(x.voci || []).some(v => v.serv === s.id)); (x.voci = x.voci || []).push({ serv: (libero || C.servizi[0] || {}).id, qta: 1 }); segna(); render(); });
+  $('kCorpo').querySelectorAll('[data-kdur]').forEach(s => s.onchange = () => { const x = k.catalogo[+s.dataset.kdur]; x.giorni = s.value === '1' ? (x.giorni > 0 ? x.giorni : 30) : 0; segna(); render(); });
+  $('kCorpo').querySelectorAll('[data-klim]').forEach(s => s.onchange = () => { const x = k.catalogo[+s.dataset.klim]; x.maxCliente = s.value === '1' ? (x.maxCliente > 0 ? x.maxCliente : 1) : 0; segna(); render(); });
+  $('kCorpo').querySelectorAll('[data-kdel]').forEach(b => b.onclick = async () => {
+    const i = +b.dataset.kdel, x = k.catalogo[i];
+    if (!await conferma('Togliere “' + (x.nome || 'questo pacchetto') + '” dal catalogo?', 'Non si potrà più richiedere. Chi l’ha già comprato continua a usarlo; le richieste ancora da pagare non si potranno attivare.', 'Togli', 'Annulla')) { render(); return; }
+    k.catalogo.splice(i, 1); k.promo.forEach(p => { p.pacchetti = (p.pacchetti || []).filter(id => id !== x.id); }); segna(); render();
+  });
+  $('kNuovo').onclick = () => { k.catalogo.push({ id: nid('k'), nome: '', descr: '', voci: [{ serv: (C.servizi[0] || {}).id, qta: 4 }], prezzo: 0, giorni: 30, maxCliente: 0, punti: true, visibile: true }); segna(); render(); };
+}
+
+/* --- Promozioni: sconti a tempo su uno o più pacchetti --- */
+function kPromo() {
+  const k = pacD(), oggiK = iso(new Date());
+  $('kCorpo').innerHTML = `<p class="hint">Uno sconto su uno o più pacchetti in un periodo scelto, per esempio il Black Friday. Nell’app il cliente vede il prezzo pieno barrato e fino a quando vale lo sconto. Finito il periodo, lo sconto sparisce da solo. Chi richiede il pacchetto durante la promozione tiene il prezzo scontato se paga entro ${PAC.GIORNI_PAGA} giorni.</p>
+   ${!k.catalogo.length ? '<div class="card"><p class="hint" style="margin:0">Crea prima almeno un pacchetto nel Catalogo.</p></div>' : ''}
+   ${k.promo.map((p, i) => { const st = !p.da || !p.a ? '' : oggiK < p.da ? 'Programmata' : oggiK > p.a ? 'Finita' : 'In corso';
+    return `<div class="card kcat"><div class="kcat-top"><span class="fst${st === 'In corso' ? ' si' : st === 'Finita' ? ' no' : ''}">${st || 'Da completare'}</span><button class="bt sm no" data-kpdel="${i}">Elimina</button></div>
+     <div class="grid3"><label>Nome<input data-k="pacchetti.promo.${i}.nome" value="${esc(p.nome)}" maxlength="40" placeholder="es. Black Friday"></label><label>Dal<input type="date" data-k="pacchetti.promo.${i}.da" value="${p.da || ''}"></label><label>Al (compreso)<input type="date" data-k="pacchetti.promo.${i}.a" value="${p.a || ''}"></label></div>
+     <div class="grid2" style="margin-top:10px"><label>Tipo di sconto<select data-kptipo="${i}"><option value="perc" ${p.tipo !== 'prezzo' ? 'selected' : ''}>Sconto in percentuale</option><option value="prezzo" ${p.tipo === 'prezzo' ? 'selected' : ''}>Prezzo speciale per ogni pacchetto</option></select></label>
+     ${p.tipo !== 'prezzo' ? `<label>Sconto %<input type="number" min="1" max="99" data-k="pacchetti.promo.${i}.valore" data-n value="${p.valore || ''}"></label>` : '<span></span>'}</div>
+     <b class="ksub">Pacchetti in promozione</b>
+     ${k.catalogo.map(x => { const on = (p.pacchetti || []).includes(x.id); return `<div class="kvoce kp"><label class="sw"><input type="checkbox" data-kpk="${i}|${esc(x.id)}" ${on ? 'checked' : ''}> ${esc(x.nome || 'Senza nome')} <small style="color:var(--mute)">(${PAC.euro(x.prezzo)})</small></label>${on && p.tipo === 'prezzo' ? `<input type="number" min="0" step="0.5" data-kpp="${i}|${esc(x.id)}" value="${(p.prezzi || {})[x.id] ?? ''}" placeholder="Prezzo €" aria-label="Prezzo speciale">` : on && p.valore > 0 && p.valore < 100 ? `<small>diventa ${PAC.euro(PAC.tondo(x.prezzo * (1 - p.valore / 100)))}</small>` : ''}</div>`; }).join('')}
+    </div>`; }).join('')}
+   ${k.catalogo.length ? '<button class="bt pri" id="kpNuova">+ Nuova promozione</button>' : ''}`;
+  leggi($('kCorpo'));
+  const pi = s => { const [i, id] = s.split('|'); return [k.promo[+i], id]; };
+  $('kCorpo').querySelectorAll('[data-kptipo]').forEach(s => s.onchange = () => { const p = k.promo[+s.dataset.kptipo]; p.tipo = s.value; p.prezzi = p.prezzi || {}; segna(); render(); });
+  $('kCorpo').querySelectorAll('[data-kpk]').forEach(c => c.onchange = () => { const [p, id] = pi(c.dataset.kpk); p.pacchetti = (p.pacchetti || []).filter(x => x !== id).concat(c.checked ? [id] : []); segna(); render(); });
+  $('kCorpo').querySelectorAll('[data-kpp]').forEach(c => c.oninput = () => { const [p, id] = pi(c.dataset.kpp); p.prezzi = p.prezzi || {}; if (c.value === '') delete p.prezzi[id]; else p.prezzi[id] = Number(c.value); segna(); });
+  $('kCorpo').querySelectorAll('[data-kpdel]').forEach(b => b.onclick = () => { k.promo.splice(+b.dataset.kpdel, 1); segna(); render(); });
+  if ($('kpNuova')) $('kpNuova').onclick = () => { k.promo.push({ id: nid('pr'), nome: 'Black Friday', tipo: 'perc', valore: 20, prezzi: {}, pacchetti: [], da: oggiK, a: PAC.piuGiorni(oggiK, 3) }); segna(); render(); };
+}
+
+/* --- Regolamento dei pacchetti: testo libero, come quello della Fidelity --- */
+function kRegolamento() {
+  const k = pacD(), testo = k.regolamento || window.APP_SEED.regolamentoPac;
+  $('kCorpo').innerHTML = `<p class="hint">È il regolamento dei pacchetti che i clienti leggono nell’app. Scrivi <b>## </b> all’inizio di una riga per un titolo, <b>- </b> per un punto dell’elenco, <b>*testo*</b> per il corsivo. <b>{{nome}}</b> diventa il nome del salone, <b>{{giorniPaga}}</b> i giorni per pagare (${PAC.GIORNI_PAGA}). Trattandosi di servizi pagati in anticipo, conviene farlo vedere al proprio consulente.</p>
+   <div class="grid2"><div><textarea id="kReg" style="min-height:460px;width:100%">${esc(testo)}</textarea><button class="bt sm" id="kStd" style="margin-top:6px">Ripristina il testo standard</button></div>
+   <div class="card legale" id="kAnt" style="max-height:520px;overflow:auto"></div></div>`;
+  const ant = () => { $('kAnt').innerHTML = PAC.html($('kReg').value, D, esc); };
+  ant();
+  $('kReg').oninput = () => { k.regolamento = $('kReg').value; segna(); ant(); };
+  $('kStd').onclick = () => { $('kReg').value = window.APP_SEED.regolamentoPac; k.regolamento = ''; segna(); ant(); };
+}
+
+/* servizi di un appuntamento coperti da un pacchetto: collegati dall'app (campo pac), già scalati, oppure coperti da un pacchetto attivo del cliente */
+const restaPer = (pk, serv, pren) => { const v = (pk.voci || []).find(x => x.serv === serv); return v ? v.tot - (pk.usi || []).filter(u => u.serv === serv && u.pren !== pren).length : 0; };
+function coperturaPren(b) {
+  const pks = pacDelCliente(b.uid, b.tel), out = [];
+  const utile = (pk, s) => pk && ['attivo', 'esaurito', 'scaduto'].includes(pk.stato) && (!pk.scade || b.data <= pk.scade) && (pk.voci || []).some(v => v.serv === s);
+  (b.servizi || []).forEach(s => {
+    const usato = pks.find(pk => (pk.usi || []).some(u => u.pren === b.id && u.serv === s.id));
+    const link = (b.pac || []).find(x => x.serv === s.id), pkL = link ? PK.find(pk => pk.id === link.id) : null;
+    const pk = usato || (utile(pkL, s.id) ? pkL : null) || pks.filter(x => utile(x, s.id) && x.stato !== 'esaurito').sort((a, c) => (a.scade || '9999').localeCompare(c.scade || '9999'))[0] || pkL;
+    if (!pk) { if (link) out.push({ serv: s.id, nome: s.nome, pk: null, collegato: true, ok: false, motivo: 'pacchetto non trovato' }); return; }
+    const resta = restaPer(pk, s.id, b.id), ok = utile(pk, s.id) && resta > 0;
+    out.push({ serv: s.id, nome: s.nome, pk, collegato: !!link || !!usato, usato: !!usato, ok, resta,
+      motivo: ok ? '' : pk.stato === 'annullato' ? 'pacchetto annullato' : pk.stato === 'richiesto' ? 'pacchetto non ancora pagato' : pk.scade && b.data > pk.scade ? 'pacchetto scaduto il ' + PAC.dataTxt(pk.scade) : 'servizi del pacchetto finiti' });
+  });
+  return out;
+}
+/* importo su cui si calcolano i punti: i servizi del pacchetto valgono la quota (se il pacchetto comprende i punti) oppure zero */
+const importoPren = (b, usa) => PAC.tondo((b.servizi || []).reduce((a, s) => { const c = usa.find(x => x.serv === s.id); return a + (c ? (c.pk.punti ? PAC.quota(c.pk) : 0) : prezzoNum(s.prezzo)); }, 0));
+const usaDefault = (b, cop, z) => cop.filter(c => c.ok && ((z.pac || {})[c.serv] !== undefined ? z.pac[c.serv] : (b.presenza === 'si' ? c.usato : c.collegato)));
 
 /* ---------- NOTIFICHE PUSH: promemoria prima degli appuntamenti e altri messaggi ai clienti ---------- */
 const notD = () => { if (!D.notifiche) D.notifiche = cp(window.APP_SEED.notifiche); const n = D.notifiche, s = window.APP_SEED.notifiche; ['punti', 'inattivi', 'silenzio', 'cambi'].forEach(k => { if (!n[k]) n[k] = cp(s[k]); }); ['annullato', 'spostato'].forEach(k => { if (!n.cambi[k]) n.cambi[k] = cp(s.cambi[k]); }); if (!n.promemoria) n.promemoria = []; return n; };
@@ -1172,6 +1474,83 @@ async function busySync() {
   }, () => {});
   unsub.push(fine);
 }
+/* pacchetti dei clienti, salvati su questo dispositivo. La prima volta si scaricano tutti; poi arrivano solo i cambiati, cercati con:
+   agg (ogni modifica del gestionale), richiesto (richieste nuove dall'app, data del server) e annullatoIl (richieste annullate dall'app). */
+async function pacchettiSync(aggiorna) {
+  const k = chiaveC('pacchetti'), c = (await idb.get(k)) || { docs: {}, ultimo: 0 };
+  let tSalva = null, pronto = false;
+  const mostra = () => aggiorna(Object.values(c.docs), pronto);
+  const salva = () => { clearTimeout(tSalva); tSalva = setTimeout(() => idb.set(k, c), 400); };
+  /* le date messe dal server diventano millisecondi (si salvano meglio sul dispositivo) */
+  const leggiD = d => { const x = Object.assign({ id: d.id }, d.data({ serverTimestamps: 'estimate' })); ['richiesto', 'annullatoIl'].forEach(f => { if (x[f] && typeof x[f] !== 'number') x[f] = PAC.ms(x[f]); }); return x; };
+  const metti = s => s.docChanges().forEach(ch => { if (ch.type !== 'removed') c.docs[ch.doc.id] = leggiD(ch.doc); });
+  const novita = () => {
+    const da = c.ultimo - MARGINE_AG, ts = Timestamp.fromMillis(Math.max(0, da)), filtri = [where('agg', '>', da), where('richiesto', '>', ts), where('annullatoIl', '>', ts)];
+    let mancano = filtri.length;
+    filtri.forEach(f => {
+      let primo = true;
+      const fine = onSnapshot(query(colK, f), s => {
+        metti(s);
+        if (!s.metadata.fromCache) { if (primo) { primo = false; mancano--; } if (!mancano) { c.ultimo = Date.now(); salva(); pronto = true; } }
+        mostra();
+      }, () => { if (primo) { primo = false; mancano--; } });
+      unsub.push(fine);
+    });
+  };
+  if (c.ultimo) { mostra(); novita(); return; }
+  const tutti = onSnapshot(colK, s => {
+    metti(s);
+    if (s.metadata.fromCache) { mostra(); return; }
+    tutti(); c.ultimo = Date.now(); idb.set(k, c); pronto = true; mostra(); novita();
+  }, () => {});
+  unsub.push(tutti);
+}
+/* pacchetti cancellati da questo dispositivo: si tolgono anche dalla copia salvata */
+async function pacchettiTolti(ids) {
+  if (!ids.length) return; const k = chiaveC('pacchetti'), c = await idb.get(k); if (!c) return;
+  ids.forEach(id => delete c.docs[id]); await idb.set(k, c); PK = PK.filter(pk => !ids.includes(pk.id));
+}
+/* nuove richieste di pacchetti e richieste annullate dal cliente: avviso nel gestionale aperto */
+let kVisti = null, kStati = {};
+function controllaPacchetti(lista) {
+  if (kVisti === null) { kVisti = new Set(lista.map(pk => pk.id)); lista.forEach(pk => { kStati[pk.id] = pk.stato; }); return; }
+  const apri = f => () => { vista = 'pacchetti'; kTab = 'clienti'; kFiltro = f; if ($('mod')) $('mod').hidden = true; render(); scrollTo(0, 0); };
+  lista.forEach(pk => {
+    const chi = ((pk.nome || '') + ' ' + (pk.cogn || '')).trim() || 'Un cliente', tit = (pk.titolo || 'pacchetto') + (pk.qta > 1 ? ' ×' + pk.qta : '');
+    if (!kVisti.has(pk.id)) { kVisti.add(pk.id); kStati[pk.id] = pk.stato; if (pk.stato === 'richiesto' && pk.orig !== 'salone') avvisoArrivo('Nuova richiesta di pacchetto', chi + ' · ' + tit + ' · da pagare in salone', apri('richiesto')); return; }
+    if (kStati[pk.id] === 'richiesto' && pk.stato === 'annullato' && pk.annullatoDa === 'cliente') avvisoArrivo('Richiesta di pacchetto annullata', chi + ' ha annullato la richiesta di ' + tit, apri('finiti'));
+    kStati[pk.id] = pk.stato;
+  });
+}
+/* una volta al giorno, senza letture: richieste non pagate entro 7 giorni → annullate; pacchetti oltre la scadenza → scaduti;
+   pacchetti finiti da più di 24 mesi → cancellati (privacy) */
+let kManut = false;
+async function manutenzionePac() {
+  const oggiK = iso(new Date()), chiave = 'pacManut-' + SALONE;
+  if (kManut) return; try { if (localStorage.getItem(chiave) === oggiK) return; } catch (e) {}
+  kManut = true;
+  const ora = Date.now(), limite = ora - 730 * 864e5, w = writeBatch(db), via = []; let n = 0;
+  for (const pk of PK) {
+    if (n >= 150) break;
+    const fine = (stato, extra) => { w.update(doc(colK, pk.id), Object.assign({ stato, finitoIl: ora, agg: ora }, extra || {})); contoPac(w, pk, -1); n++; };
+    if (pk.stato === 'richiesto' && pk.richiesto && PAC.entro(pk) < ora) fine('annullato', { annullatoIl: ora, annullatoDa: 'scadenza' });
+    else if (pk.stato === 'attivo' && PAC.scaduto(pk, oggiK)) fine('scaduto');
+    else if (pk.stato === 'attivo' && PAC.finito(pk)) fine('esaurito');
+    else if (['esaurito', 'scaduto', 'annullato'].includes(pk.stato) && PAC.ms(pk.finitoIl || pk.annullatoIl || pk.agg) < limite) { w.delete(doc(colK, pk.id)); via.push(pk.id); n++; }
+  }
+  try { if (n) await w.commit(); await pacchettiTolti(via); try { localStorage.setItem(chiave, oggiK); } catch (e) {} } catch (e) { /* es. servizio sospeso: si riprova alla prossima apertura */ }
+  kManut = false;
+}
+/* pacchetto assegnato al banco a chi non aveva l'app: quando si registra con lo stesso telefono lo vede nella sua app */
+let kColl = false;
+async function collegaPacchetti() {
+  if (kColl || !CL.length || !PK.length) return;
+  const w = writeBatch(db); let n = 0;
+  PK.forEach(pk => { if (pk.uid !== 'manuale' || pk.stato !== 'attivo' || !telN(pk.tel)) return; const c = CL.find(x => telN(x.tel) === telN(pk.tel)); if (!c) return;
+    w.update(doc(colK, pk.id), { uid: c.uid, mail: c.mail || '', agg: Date.now() }); contoPac(w, Object.assign({}, pk, { uid: c.uid }), +1); n++; });
+  if (!n) return;
+  kColl = true; try { await w.commit(); } catch (e) {} kColl = false;
+}
 /* comunicazioni scadute: si cancellano subito (l'app le nascondeva già) */
 let avvTogliendo = false;
 async function pulisciAvvisi() {
@@ -1281,12 +1660,12 @@ async function pulisciStorico() {
   } catch (e) { /* es. servizio sospeso: si riprova alla prossima apertura */ }
 }
 /* se qualcosa sembra non aggiornato: svuota i dati salvati sul dispositivo e ricarica tutto */
-/* si riscaricano agenda, fasce bloccate, clienti e l'ultimo mese di storico; punti, rubrica e storico più vecchio restano salvati
+/* si riscaricano agenda, fasce bloccate, clienti, pacchetti e l'ultimo mese di storico; punti, rubrica e storico più vecchio restano salvati
    (si aggiornano già da soli). Costa circa un decimo di un riscaricamento completo. */
 async function ricaricaTutto() {
-  for (const n of ['agendaP', 'agendaB', 'clienti', 'avvisiSenzaData']) await idb.del(chiaveC(n));
+  for (const n of ['agendaP', 'agendaB', 'clienti', 'avvisiSenzaData', 'pacchetti']) await idb.del(chiaveC(n));
   const k = chiaveC('storicoP'), c = await idb.get(k), da = giorniFa(GIORNI_P + 30);
   if (c) { c.docs = c.docs.filter(b => !(b.data >= da)); if (c.fino > da) c.fino = da; await idb.set(k, c); }
-  try { localStorage.removeItem('pulisciBusy'); localStorage.removeItem('pulisciStorico'); localStorage.removeItem('pulisciAvvisi'); } catch (e) {}
+  try { localStorage.removeItem('pulisciBusy'); localStorage.removeItem('pulisciStorico'); localStorage.removeItem('pulisciAvvisi'); localStorage.removeItem('pacManut-' + SALONE); } catch (e) {}
   location.reload();
 }
