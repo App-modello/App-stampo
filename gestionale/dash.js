@@ -3,7 +3,10 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, where, getDocs, limit, orderBy, doc, getDoc, getDocFromServer, setDoc, deleteDoc, collection, onSnapshot, writeBatch, deleteField, increment, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
-const SALONE = window.APP.salone;
+/* installabile come app: il service worker (sw.js) fa aprire il gestionale nella sua finestra e più in fretta */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+
 /* indirizzo del campanello del servizio notifiche (config.js, vedi avvisaNotifiche()); vuoto = niente campanello */
 const CAMPANELLO = window.APP.campanello || '';
 const fbApp = initializeApp(window.APP.firebase);
