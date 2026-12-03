@@ -266,10 +266,11 @@ window.FID = (() => {
   /* saldo con scadenza: i punti guadagnati scadono (dopo N mesi o alla scadenza annuale); i premi consumano prima i punti più vecchi */
   const saldo = (movs, f, oggi) => {
     const L = movs.slice().sort((a, b) => (a.data + (a.punti < 0 ? 1 : 0) + (a.ts || 0)).localeCompare(b.data + (b.punti < 0 ? 1 : 0) + (b.ts || 0)));
-    const cred = [];
+    const cred = []; let debito = 0;
     L.forEach(m => {
-      if (m.punti > 0) cred.push({ data: m.data, scad: scadDi(m.data, f), resto: m.punti });
-      else if (m.punti < 0) { let da = -m.punti; for (const c of cred) { if (c.scad <= m.data || !c.resto) continue; const x = Math.min(c.resto, da); c.resto -= x; da -= x; if (!da) break; } }
+      /* i punti tolti che non trovano punti più vecchi da cui scalare (es. punti con data futura) si scalano dai successivi */
+      if (m.punti > 0) { const c = { data: m.data, scad: scadDi(m.data, f), resto: m.punti }, x = Math.min(c.resto, debito); c.resto -= x; debito -= x; cred.push(c); }
+      else if (m.punti < 0) { let da = -m.punti; for (const c of cred) { if (c.scad <= m.data || !c.resto) continue; const x = Math.min(c.resto, da); c.resto -= x; da -= x; if (!da) break; } debito += da; }
     });
     const vivi = cred.filter(c => c.scad > oggi && c.resto > 0), tra30 = piuMesi(oggi, 1);
     const scadenza = vivi.filter(c => c.scad <= tra30).reduce((a, c) => { a.punti += c.resto; a.data = a.data && a.data < c.scad ? a.data : c.scad; return a; }, { punti: 0, data: '' });

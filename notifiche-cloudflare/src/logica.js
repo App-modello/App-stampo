@@ -60,10 +60,11 @@ export function scadDi(data, f) {
 }
 export function saldo(movs, f, oggi) {
   const L = movs.slice().sort((a, b) => (a.data + (a.punti < 0 ? 1 : 0) + (a.ts || 0)).localeCompare(b.data + (b.punti < 0 ? 1 : 0) + (b.ts || 0)));
-  const cred = [];
+  const cred = []; let debito = 0;
   for (const m of L) {
-    if (m.punti > 0) cred.push({ scad: scadDi(m.data, f), resto: m.punti });
-    else if (m.punti < 0) { let da = -m.punti; for (const c of cred) { if (c.scad <= m.data || !c.resto) continue; const x = Math.min(c.resto, da); c.resto -= x; da -= x; if (!da) break; } }
+    /* i punti tolti che non trovano punti più vecchi da cui scalare (es. punti con data futura) si scalano dai successivi */
+    if (m.punti > 0) { const c = { scad: scadDi(m.data, f), resto: m.punti }, x = Math.min(c.resto, debito); c.resto -= x; debito -= x; cred.push(c); }
+    else if (m.punti < 0) { let da = -m.punti; for (const c of cred) { if (c.scad <= m.data || !c.resto) continue; const x = Math.min(c.resto, da); c.resto -= x; da -= x; if (!da) break; } debito += da; }
   }
   return cred.filter(c => c.scad > oggi).reduce((a, c) => a + c.resto, 0);
 }
