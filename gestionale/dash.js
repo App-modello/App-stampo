@@ -5,7 +5,7 @@ import { getFirestore, initializeFirestore, persistentLocalCache, persistentMult
 
 /* installabile come app: il service worker (sw.js) fa aprire il gestionale nella sua finestra e più in fretta */
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-
+const SALONE = window.APP.salone;
 
 /* indirizzo del campanello del servizio notifiche (config.js, vedi avvisaNotifiche()); vuoto = niente campanello */
 const CAMPANELLO = window.APP.campanello || '';
