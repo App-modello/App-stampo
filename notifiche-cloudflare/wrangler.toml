@@ -2,7 +2,8 @@
 name = "radix-notifiche"
 main = "src/indice.js"
 compatibility_date = "2026-08-01"
-workers_dev = false
+# indirizzo pubblico solo per il campanello del gestionale (https://radix-notifiche.<account>.workers.dev/campanello)
+workers_dev = true
 preview_urls = false
 
 [triggers]

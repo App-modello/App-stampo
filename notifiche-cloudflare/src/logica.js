@@ -69,15 +69,16 @@ export function saldo(movs, f, oggi) {
   return cred.filter(c => c.scad > oggi).reduce((a, c) => a + c.resto, 0);
 }
 
-/* appuntamenti annullati o spostati dal salone: testi di partenza (uguali a seed.js) */
+/* appuntamenti fissati, annullati o spostati dal salone: testi di partenza (uguali a seed.js) */
 export const CAMBI = {
+  nuovo: { titolo: 'Nuovo appuntamento', testo: 'Ciao {{nome}}, {{salone}} ti ha fissato un appuntamento {{quando}} con {{operatore}}. Lo trovi nell’app.' },
   annullato: { titolo: 'Appuntamento annullato', testo: 'Ciao {{nome}}, il tuo appuntamento di {{quando}} da {{salone}} è stato annullato. Apri l’app per prenotarne un altro.' },
   spostato: { titolo: 'Appuntamento spostato', testo: 'Ciao {{nome}}, il tuo appuntamento da {{salone}} è stato spostato a {{quando}} con {{operatore}}.' }
 };
 function cambi(c) {
   c = c || {};
   const t = k => { const x = Object.assign({}, CAMBI[k], c[k]); if (!String(x.testo || '').trim()) x.testo = CAMBI[k].testo; return x; };
-  return { attivo: c.attivo !== false, annullato: t('annullato'), spostato: t('spostato') };
+  return { attivo: c.attivo !== false, nuovo: t('nuovo'), annullato: t('annullato'), spostato: t('spostato') };
 }
 
 /* impostazioni del gestionale, con i valori di partenza se mancano (uguali a seed.js) */

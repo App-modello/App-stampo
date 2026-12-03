@@ -42,6 +42,10 @@ window.APP = {
      Si creano con crea-pagina-app.py nel repository Radixsalon-sito. Lascia vuoto per usare 'sito' qui sopra. */
   sitoStore: '',  // es. 'https://eurogestionradix.it/app/nomeapp/'
 
+  /* Indirizzo del campanello del servizio notifiche su Cloudflare (notifiche-cloudflare/LEGGIMI.md), es. 'https://radix-notifiche.<account>.workers.dev/campanello'.
+     Con il campanello il gestionale fa partire subito le notifiche di punti, spostamenti, annullamenti e comunicazioni. Vuoto = solo il controllo di ogni pochi minuti. */
+  campanello: '',
+
   /* Nome del file APK pubblicato nelle Releases (senza spazi) */
   apk: 'App.apk',
 
