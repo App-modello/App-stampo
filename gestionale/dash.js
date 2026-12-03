@@ -1377,18 +1377,32 @@ function avvisoArrivo(tit, txt, apri) {
   }
 }
 const apriGiorno = k => () => { vista = 'agenda'; giorno = k; if ($('mod')) $('mod').hidden = true; render(); scrollTo(0, 0); };
+/* ultimo controllo fatto da questo dispositivo: se il telefono chiude e riapre la pagina (es. passando all'app per prenotare),
+   le prenotazioni e gli annullamenti arrivati nel frattempo (al massimo nelle ultime 12 ore) si avvisano lo stesso */
+const vistoK = () => chiaveC('avvisiFinoA');
+const vistoFino = () => { try { return Number(localStorage.getItem(vistoK())) || 0; } catch (e) { return 0; } };
+const segnaVisto = () => { try { localStorage.setItem(vistoK(), String(Date.now())); } catch (e) {} };
+const daAvvisare = b => b.stato !== 'annullata' && b.orig !== 'salone' && b.orig !== 'richiesta' && !b.importato;
+const chiQuando = b => [((b.nome || '') + ' ' + (b.cogn || '')).trim(), dataLunga(b.data) + ' alle ' + hm(b.ini)];
+const avvisaNuova = b => { const [chi, quando] = chiQuando(b); avvisoArrivo('Nuova prenotazione', chi + ' · ' + quando + ' · ' + (b.servizi || []).map(s => s.nome).join(', '), apriGiorno(b.data)); };
+const avvisaAnnullata = b => { const [chi, quando] = chiQuando(b); avvisoArrivo('Prenotazione annullata', chi + ' ha annullato ' + quando, apriGiorno(b.data)); };
 function controllaNovita(lista) {
-  if (visti === null) { visti = new Set(lista.map(b => b.id)); lista.forEach(b => { statiVisti[b.id] = b.stato; }); return; }
-  lista.forEach(b => {
-    const quando = dataLunga(b.data) + ' alle ' + hm(b.ini), chi = ((b.nome || '') + ' ' + (b.cogn || '')).trim();
-    if (!visti.has(b.id)) {
-      visti.add(b.id); statiVisti[b.id] = b.stato;
-      if (b.stato !== 'annullata' && b.orig !== 'salone' && b.orig !== 'richiesta' && !b.importato) avvisoArrivo('Nuova prenotazione', chi + ' · ' + quando + ' · ' + (b.servizi || []).map(s => s.nome).join(', '), apriGiorno(b.data));
-      return;
+  if (visti === null) {
+    const fino = vistoFino(), dal = Math.max(fino, Date.now() - 12 * 3600000);
+    visti = new Set(lista.map(b => b.id)); lista.forEach(b => { statiVisti[b.id] = b.stato; });
+    if (fino) {
+      const nuove = lista.filter(b => daAvvisare(b) && b.creata > dal), ann = lista.filter(b => b.stato === 'annullata' && b.annullataDa === 'cliente' && b.annullataIl > dal);
+      if (nuove.length + ann.length > 3) avvisoArrivo('Mentre il gestionale era chiuso', [nuove.length ? nuove.length + (nuove.length === 1 ? ' nuova prenotazione' : ' nuove prenotazioni') : '', ann.length ? ann.length + (ann.length === 1 ? ' annullamento' : ' annullamenti') : ''].filter(Boolean).join(' e ') + '. Le trovi in agenda.', () => { vista = 'agenda'; render(); });
+      else { nuove.forEach(avvisaNuova); ann.forEach(avvisaAnnullata); }
     }
-    if (statiVisti[b.id] !== 'annullata' && b.stato === 'annullata' && b.annullataDa === 'cliente') avvisoArrivo('Prenotazione annullata', chi + ' ha annullato ' + quando, apriGiorno(b.data));
+    segnaVisto(); return;
+  }
+  lista.forEach(b => {
+    if (!visti.has(b.id)) { visti.add(b.id); statiVisti[b.id] = b.stato; if (daAvvisare(b)) avvisaNuova(b); return; }
+    if (statiVisti[b.id] !== 'annullata' && b.stato === 'annullata' && b.annullataDa === 'cliente') avvisaAnnullata(b);
     statiVisti[b.id] = b.stato;
   });
+  segnaVisto();
 }
 function controllaRichiesteNuove(lista) {
   if (rqVisti === null) { rqVisti = new Set(lista.map(r => r.id)); lista.forEach(r => { rqStati[r.id] = r.stato; }); return; }
