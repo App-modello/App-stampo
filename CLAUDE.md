@@ -51,6 +51,7 @@ Un solo repository per negozio, con app dei clienti e gestionale del titolare (R
 - **Notifiche push**: `notifiche-cloudflare/` è il programma per Cloudflare (piano gratuito, niente Blaze) che le invia:
   promemoria, comunicazioni, punti Fidelity, clienti assenti alle 10, orario di silenzio. Leggere il suo `LEGGIMI.md`.
   Un solo programma serve tutti i saloni (elenco `SALONI`, una chiave Firebase per salone come segreto Cloudflare).
+  **Campanello:** indirizzo in `config.js` → `campanello` (`https://radix-notifiche.<account>.workers.dev/campanello`): il gestionale lo suona dopo punti, spostamenti, annullamenti e comunicazioni e la notifica parte in pochi secondi.
   L'interruttore è nel **gestionale → Notifiche push → "Invio notifiche attivo"** (`notifiche.attive` nel
   documento del negozio): l'app lo legge da Firebase, quindi si accendono **senza aggiornare l'app**.
   Accenderlo solo dopo aver installato e provato il programma. Su iPhone serve anche la chiave APNs in Firebase.

@@ -1,7 +1,8 @@
 # Notifiche push con Cloudflare
 
 Programma che invia le notifiche ai clienti dei saloni. Sostituisce quello per Firebase Cloud Functions (cartella `functions/`): **non serve il piano Blaze**.
-Gira su Cloudflare Workers (piano gratuito) ogni minuto, legge Firebase e fa consegnare i messaggi a Firebase Cloud Messaging. Non ha nessun indirizzo pubblico.
+Gira su Cloudflare Workers (piano gratuito) ogni minuto, legge Firebase e fa consegnare i messaggi a Firebase Cloud Messaging.
+Unico indirizzo pubblico: il **campanello** (vedi sotto), che il gestionale suona dopo un salvataggio per far partire subito il giro.
 
 ## Cosa invia (lo decide il titolare nel gestionale → Notifiche push)
 - **Promemoria** prima degli appuntamenti, sempre all'orario giusto (anche nel silenzio, come scritto nel gestionale), con al massimo 2-3 minuti di ritardo. L'appuntamento si legge in quel momento: se è stato spostato o annullato vale la situazione vera.
@@ -17,19 +18,30 @@ Interruttore "Invio notifiche attivo" spento = non parte niente (1 lettura ogni 
 **Accenderlo solo a programma installato e provato:** quando il cliente apre l'app, i promemoria gratuiti del telefono si spengono.
 I promemoria vanno solo ai telefoni registrati dopo l'accensione: chi non ha ancora riaperto l'app tiene quelli già programmati sul telefono.
 
+## Campanello (notifiche in pochi secondi)
+Subito dopo punti dati, appuntamento spostato o annullato (clienti dell'app) e comunicazione pubblicata, il gestionale chiama
+`POST https://radix-notifiche.<account>.workers.dev/campanello` con il pass di Firebase di chi è entrato (`Authorization: Bearer <ID token>`). Non porta dati.
+- Il programma controlla il pass con le chiavi pubbliche di Google (firma, progetto del salone, scadenza) e che sia di chi gestisce il salone (documento `admin/<uid>`, ricontrollato ogni 7 giorni). Il pass non si salva da nessuna parte.
+- Chiamate senza pass valido: rifiutate senza leggere Firebase. Pass di chi non gestisce il salone (es. un cliente dell'app): 403, ricontrollato dopo un'ora; persone nuove controllate al massimo una ogni 10 secondi.
+- Al massimo un giro da campanello ogni 10 secondi per salone: i campanelli più vicini si segnano e li fa il giro del minuto dopo. Anche un campanello perso (giro occupato, rete) lo recupera il giro del minuto.
+- Il giro da campanello cerca subito spostamenti, annullamenti, comunicazioni e punti; silenzio, testi e interruttori restano quelli del gestionale.
+- Indirizzo nel gestionale: costante `CAMPANELLO` in `dash.js` (Radici) o `campanello` in `config.js` (stampo). Vuoto = niente campanello, solo i controlli di ogni 2-5 minuti.
+- Ogni campanello conta una richiesta sulle 100.000 gratuite al giorno di Cloudflare (più la richiesta preliminare del browser, ricordata per 2 ore).
+
 ## File
 | File | A cosa serve |
 |---|---|
-| `src/indice.js` | partenza ogni minuto; con più saloni, uno al minuto a turno |
+| `src/indice.js` | partenza ogni minuto; con più saloni, uno al minuto a turno (prima chi ha suonato il campanello, nei minuti pari) |
+| `src/campanello.js` | il campanello: controllo del pass e giro subito |
 | `src/salone.js` | il lavoro di un salone |
 | `src/google.js` | accesso a Firebase, database e consegna |
 | `src/logica.js` | orari, silenzio, testi, saldo punti |
 | `schema.sql` | memoria del programma (Cloudflare D1) |
 | `wrangler.toml` | impostazioni: elenco saloni e `INVIO` (`prova` = Firebase controlla ma non consegna, `vero` = consegna) |
-| `prove/` | `npm test`, `prova-accesso.js`, `prova-completa.mjs` (miniflare + emulatore Firestore, dati finti) |
+| `prove/` | `npm test`, `prova-accesso.js`, `prova-completa.mjs` e `prova-campanello.mjs` (miniflare + emulatore Firestore, dati finti) |
 
 ## Limiti gratuiti di Cloudflare rispettati
-50 chiamate per giro (massimo misurato: entro 50, memoria compresa), 1.440 giri al giorno su 100.000, un solo orologio su 5.
+50 chiamate per giro (massimo misurato: entro 50, memoria compresa), 1.440 giri al giorno su 100.000 più i campanelli, un solo orologio su 5.
 Letture Firebase: circa 2.500-3.000 al giorno più 1 per cliente a ogni comunicazione (gratuite 50.000 al giorno per salone).
 Il calcolo per giro (limite 10 ms) si può verificare davvero solo dopo l'installazione, nella pagina del Worker.
 

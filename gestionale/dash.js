@@ -4,6 +4,8 @@ import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, where, getDocs, limit, orderBy, doc, getDoc, getDocFromServer, setDoc, deleteDoc, collection, onSnapshot, writeBatch, deleteField, increment, Timestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const SALONE = window.APP.salone;
+/* indirizzo del campanello del servizio notifiche (config.js, vedi avvisaNotifiche()); vuoto = niente campanello */
+const CAMPANELLO = window.APP.campanello || '';
 const fbApp = initializeApp(window.APP.firebase);
 const auth = getAuth(fbApp);
 /* progetto di Eurogestion: da qui il gestionale legge solo le "Novità" (pubbliche, scritte da Eurogestion nel suo pannello) */
@@ -48,6 +50,14 @@ const numWa = t => { const d = String(t).replace(/\D/g, ''); return String(t).tr
 
 /* ---------- stato ---------- */
 let C = cp(window.APP_SEED), D = null, sporco = false, P = [], CL = [], BK = [], AV = [], RB = [], GA = [], FM = [], PK = [], PL = [], PS = [], vista = 'agenda', giorno = iso(new Date()), filtroCl = '', soloRitardatari = false;
+
+/* Campanello: subito dopo punti, spostamenti, annullamenti e comunicazioni avvisa il servizio delle notifiche (Cloudflare),
+   così il cliente riceve la notifica in pochi secondi. Manda solo il pass di accesso, nessun dato.
+   Se non arriva (internet assente, indirizzo vuoto), la novità la trova lo stesso il controllo di ogni pochi minuti. */
+function avvisaNotifiche() {
+  if (!CAMPANELLO || !auth.currentUser || !(C.notifiche && C.notifiche.attive)) return;
+  auth.currentUser.getIdToken().then(t => fetch(CAMPANELLO, { method: 'POST', headers: { Authorization: 'Bearer ' + t }, keepalive: true })).catch(() => {});
+}
 const unsub = [];
 
 /* ---------- accesso ---------- */
@@ -323,7 +333,7 @@ function dettaglio(b) {
     if (!await conferma('Annullare l’appuntamento?', b.nome + ' – ' + dataLunga(b.data) + ' ' + hm(b.ini) + (b.uid !== 'manuale' ? '. Il cliente riceverà una notifica.' : ''), 'Sì, annulla')) return;
     if (!PL.some(x => x.id === b.id) && !await aggiornatoDaServer(b)) return;
     /* modSalone: il servizio delle notifiche avvisa il cliente */
-    try { const ora = Date.now(), ann = { stato: 'annullata', annullataIl: ora, annullataDa: 'salone', modSalone: ora, agg: ora }, w = writeBatch(db); w.update(doc(colP, b.id), ann); w.delete(doc(colB, b.id)); await w.commit(); storicoAggiorna(b.id, x => x && Object.assign(x, ann)); toast('Appuntamento annullato'); }
+    try { const ora = Date.now(), ann = { stato: 'annullata', annullataIl: ora, annullataDa: 'salone', modSalone: ora, agg: ora }, w = writeBatch(db); w.update(doc(colP, b.id), ann); w.delete(doc(colB, b.id)); await w.commit(); storicoAggiorna(b.id, x => x && Object.assign(x, ann)); toast('Appuntamento annullato'); if (b.uid !== 'manuale') avvisaNotifiche(); }
     catch (e) { toast('Non riuscito. Riprova.'); }
   };
 }
@@ -354,7 +364,7 @@ function sposta(b) {
     if (!PL.some(x => x.id === b.id) && !await aggiornatoDaServer(b)) return;
     const ora = Date.now(), mod = { data, ini, fine, dur, staff: st.id, staffNome: st.nome, spostataIl: ora, orarioPrima: { data: b.data, ini: b.ini, staff: b.staff }, modSalone: ora, agg: ora };
     $('sOk').disabled = true;
-    try { const w = writeBatch(db); w.update(doc(colP, b.id), mod); w.set(doc(colB, b.id), { data, ini, fine, staff: st.id }); await w.commit(); storicoAggiorna(b.id, x => x && Object.assign(x, mod)); chiudi(); giorno = data; toast(b.uid !== 'manuale' ? 'Spostato: il cliente riceverà una notifica' : 'Appuntamento spostato'); render(); }
+    try { const w = writeBatch(db); w.update(doc(colP, b.id), mod); w.set(doc(colB, b.id), { data, ini, fine, staff: st.id }); await w.commit(); storicoAggiorna(b.id, x => x && Object.assign(x, mod)); if (b.uid !== 'manuale') avvisaNotifiche(); chiudi(); giorno = data; toast(b.uid !== 'manuale' ? 'Spostato: il cliente riceverà una notifica' : 'Appuntamento spostato'); render(); }
     catch (e) { $('sOk').disabled = false; $('sErr').textContent = e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase.' : 'Spostamento non riuscito. Riprova.'; }
   };
 }
@@ -610,7 +620,7 @@ function vComunicazioni() {
     if (!titolo || !testo) return $('cE').textContent = 'Scrivi titolo e testo.';
     if (!(scade > Date.now())) return $('cE').textContent = 'La scadenza deve essere nel futuro.';
     const id = nid('n');
-    try { await setDoc(doc(colA, id), { id, tipo, titolo, testo, creato: Date.now(), scade }); toast('Comunicazione inviata'); render(); }
+    try { await setDoc(doc(colA, id), { id, tipo, titolo, testo, creato: Date.now(), scade }); avvisaNotifiche(); toast('Comunicazione inviata'); render(); }
     catch (e) { $('cE').textContent = e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase.' : 'Invio non riuscito. Riprova.'; }
   };
   $('vista').querySelectorAll('[data-del]').forEach(b => b.onclick = async () => { if (!await conferma('Eliminare la comunicazione?', 'I clienti non la vedranno più.', 'Elimina')) return; try { await deleteDoc(doc(colA, b.dataset.del)); avvisoTolto(b.dataset.del); toast('Eliminata'); } catch (e) { toast('Non riuscito.'); } });
@@ -932,7 +942,7 @@ async function segnaPresenza(id, val) {
     }
   }
   try {
-    await w.commit(); storicoAggiorna(id, x => { if (!x) return null; modP(x); return x; }); delete fBozza[id];
+    await w.commit(); storicoAggiorna(id, x => { if (!x) return null; modP(x); return x; }); delete fBozza[id]; if (val === 'si' && contaApp(b)) avvisaNotifiche();
     toast(val === 'si' ? 'Servizio eseguito' + (usa.length ? ' · scalato dal pacchetto' : '') + (persi.length ? ' · ' + persi.map(c => c.nome).join(', ') + ' si paga a prezzo normale (' + persi[0].motivo + ')' : '') : val === 'no' ? 'Segnato come non presentato' : 'Tornato da confermare');
   }
   catch (e) { toast(e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase (sezioni punti e pacchetti).' : 'Non riuscito (' + (e.code || e.message) + ').'); }
@@ -964,7 +974,7 @@ function schedaPunti(uid) {
     <b style="display:block;margin:12px 0 6px">Aggiungi un bonus</b><div class="fpremi">${(f.bonus || []).map(x => { const pieno = x.maxMese && window.FID.usiMese(FM, uid, x.id, oggiK) >= x.maxMese; return `<button class="bt sm" data-fbx="${esc(x.id)}" ${pieno ? 'disabled title="Già dato questo mese"' : ''}>${esc(x.nome)} +${x.punti}</button>`; }).join('')}<button class="bt sm" id="fRett">± Correggi punti</button></div>
     <b style="display:block;margin:14px 0 4px">Movimenti</b><div style="max-height:260px;overflow:auto">${M.map(m => `<div class="li" style="padding:7px 0"><div class="t"><b style="font-weight:600">${TIPI[m.tipo] || ''}${m.nota ? ': ' + esc(m.nota) : ''}</b><small>${new Date(m.data + 'T12:00').toLocaleDateString('it-IT')}</small></div><b style="color:${m.punti < 0 ? 'var(--wait)' : 'var(--ok)'}">${m.punti > 0 ? '+' : ''}${m.punti}</b><button class="ib no" data-fdel="${esc(m.id)}" title="Elimina">🗑</button></div>`).join('') || '<p class="hint" style="margin:0">Ancora nessun movimento.</p>'}</div>
     <div style="display:flex;justify-content:flex-end;margin-top:12px"><button class="bt" id="fChiudi">Chiudi</button></div>`);
-  const scrivi = async (m, msg) => { try { const id = nid('f'); await setDoc(doc(colF, id), Object.assign({ id, uid, data: oggiK, ts: Date.now(), agg: Date.now() }, m)); toast(msg); setTimeout(() => schedaPunti(uid), 300); } catch (e) { toast(e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase (sezione punti).' : 'Non riuscito.'); } };
+  const scrivi = async (m, msg) => { try { const id = nid('f'); await setDoc(doc(colF, id), Object.assign({ id, uid, data: oggiK, ts: Date.now(), agg: Date.now() }, m)); if (m.punti > 0) avvisaNotifiche(); toast(msg); setTimeout(() => schedaPunti(uid), 300); } catch (e) { toast(e.code === 'permission-denied' ? 'Permesso negato: aggiorna le regole di Firebase (sezione punti).' : 'Non riuscito.'); } };
   $('fChiudi').onclick = chiudi;
   $('modIn').querySelectorAll('[data-fpr]').forEach(b => b.onclick = async () => { const p = premi.find(x => x.id === b.dataset.fpr); if (!await conferma('Consegnare “' + p.nome + '”?', 'Verranno tolti ' + p.punti + ' punti a ' + nomeCl(uid) + '.', 'Consegna premio', 'Annulla')) { schedaPunti(uid); return; } scrivi({ tipo: 'premio', premio: p.id, punti: -p.punti, nota: p.nome }, 'Premio consegnato'); });
   $('modIn').querySelectorAll('[data-fbx]').forEach(b => b.onclick = () => { const x = (f.bonus || []).find(y => y.id === b.dataset.fbx); scrivi({ tipo: 'bonus', bonus: x.id, punti: x.punti, nota: x.nome }, 'Bonus aggiunto'); });

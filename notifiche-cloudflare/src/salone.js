@@ -1,4 +1,4 @@
-/* Un giro (ogni minuto) per un salone. Ogni giro fa poco lavoro, per stare nei limiti gratuiti di Cloudflare:
+/* Un giro (ogni minuto, o subito quando il gestionale suona il campanello) per un salone. Ogni giro fa poco lavoro, per stare nei limiti gratuiti di Cloudflare:
    impostazioni → promemoria → una ricerca di novità → preparazione messaggi → invio di un gruppo di telefoni. */
 import { Google, TroppeChiamate } from './google.js';
 import * as L from './logica.js';
@@ -39,11 +39,18 @@ export class Giro {
     if (!b[1].meta.changes) return 'occupato';
     for (const r of b[2].results) if (r.k !== 'blocco') this.st[r.k] = r.v;
     this.prima = { ...this.st };
+    /* campanello suonato dal gestionale: si cercano subito le novità, senza aspettare i soliti 2-5 minuti */
+    this.suono = this.num('suonato') > this.num('suonoVisto');
+    if (this.suono) this.st.suonoVisto = this.st.suonato;
     try {
       if (!await this.passo('impostazioni', () => this.impostazioni()) || !this.n.attive) return 'spento';
       await this.passo('promemoria', () => this.promemoria());
       await this.passo('cambi', () => this.cambi());
-      await this.passo('novita', () => this.novita());
+      if (this.suono) {
+        this.st.avvisiOra = this.st.puntiOra = String(this.ora);
+        await this.passo('avvisi', () => this.avvisi());
+        await this.passo('punti', () => this.punti());
+      } else await this.passo('novita', () => this.novita());
       await this.passo('lavori', () => this.lavori());
       await this.passo('invio', () => this.invio());
       return 'fatto';
@@ -142,7 +149,7 @@ export class Giro {
   /* ---------- appuntamenti annullati o spostati dal salone (campo modSalone, scritto dal gestionale) ----------
      Avviso subito al cliente, anche nel silenzio come i promemoria; solo per appuntamenti non ancora passati. */
   async cambi() {
-    if (this.ora - this.num('cambiOra') < 2 * MIN) return;
+    if (!this.suono && this.ora - this.num('cambiOra') < 2 * MIN) return;
     this.st.cambiOra = String(this.ora);
     if (!this.num('cambiDa')) this.st.cambiDa = String(this.num('attivaDal') || this.ora);
     const da = Math.max(this.num('attivaDal'), this.num('cambiDa') - MARGINE);
