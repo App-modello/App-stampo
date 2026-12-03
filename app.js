@@ -35,7 +35,7 @@ const avatar = st => `<span class="av">${st && st.foto ? `<img src="${esc(st.fot
 
 /* ---------- dati del salone ---------- */
 let C = cp(window.APP_SEED);
-let BUSY = [], busyOk = false, utente = null, PROF = null, profOk = false, MIE = [], mieOk = false, storico = false;
+let BUSY = [], busyOk = false, utente = null, PROF = null, profOk = false, MIE = [], mieOk = false;
 let sel = [], staffSel = 'any', giorno = null, ora = null, mese = null;
 let prCfg = false, prAuth = false;
 const prova = () => { if (prCfg && prAuth && window.splashPronto) window.splashPronto(); };
@@ -105,7 +105,8 @@ function renderAvvisi() {
   try { localStorage.setItem('radiciAvvisiLetti', String(Date.now())); } catch (e) {}
   aggAvvisi();
 }
-onSnapshot(colA, s => { AV = s.docs.map(d => d.data()); aggAvvisi(); if (PAG === 'pa') renderAvvisi(); }, () => {});
+/* solo le comunicazioni non ancora scadute (quelle scadute non si vedono e non si scaricano) */
+onSnapshot(query(colA, where('scade', '>', Date.now())), s => { AV = s.docs.map(d => d.data()); aggAvvisi(); if (PAG === 'pa') renderAvvisi(); }, () => {});
 
 /* ---------- galleria: miniature scorrevoli, foto grande a schermo intero ---------- */
 let GA = [], galAl = null, galL = [], galI = 0;
@@ -314,7 +315,7 @@ $('bConf').onclick = async () => {
   if (t.replace(/\D/g, '').length < 6) return E('Inserisci un numero di telefono valido.');
   b.classList.add('load');
   try {
-    const s = await getDocs(query(colP, where('uid', '==', utente.uid)));
+    const s = await leggiMie(utente.uid);
     const att = s.docs.map(d => d.data()).filter(attiva).length;
     if (att >= C.regole.maxAttive) { b.classList.remove('load'); return E('Hai già ' + att + ' prenotazioni in programma: il massimo è ' + C.regole.maxAttive + '. Annullane una o contatta il salone.'); }
   } catch (x) { b.classList.remove('load'); return E('Non riesco a controllare le tue prenotazioni. Controlla la connessione e riprova.'); }
@@ -346,14 +347,13 @@ function gcal(b) {
 const attiva = b => b.stato !== 'annullata' && (b.data > oggi() || (b.data === oggi() && b.ini > oraMin()));
 const minutiA = b => (new Date(b.data + 'T00:00').getTime() + b.ini * 60000 - Date.now()) / 60000;
 function renderMie() {
-  $('mFut').style.opacity = storico ? .6 : 1; $('mSto').style.opacity = storico ? 1 : .6;
   if (!mieOk) { $('mList').innerHTML = '<div class="spin"></div>'; return; }
-  const l = MIE.filter(b => storico ? !attiva(b) : attiva(b)).sort((a, b) => (a.data + p2(a.ini)).localeCompare(b.data + p2(b.ini)) * (storico ? -1 : 1));
-  if (!l.length) { $('mList').innerHTML = `<p class="vuoto">${storico ? 'Nessuna prenotazione passata.' : 'Non hai prenotazioni in programma.'}</p>` + (storico ? '' : '<button class="cta" data-go="p1">Prenota ora</button>'); return; }
+  const l = MIE.filter(attiva).sort((a, b) => (a.data + p2(a.ini)).localeCompare(b.data + p2(b.ini)));
+  if (!l.length) { $('mList').innerHTML = '<p class="vuoto">Non hai prenotazioni in programma.</p><button class="cta" data-go="p1">Prenota ora</button>'; return; }
   $('mList').innerHTML = l.map(b => { const d = new Date(b.data + 'T12:00'), st = C.staff.find(s => s.id === b.staff) || { nome: b.staffNome };
     return `<div class="bk${b.stato === 'annullata' ? ' ann' : ''}"><div class="dt"><i>${d.toLocaleDateString('it-IT', { month: 'short' })}</i><span>${d.toLocaleDateString('it-IT', { weekday: 'short' })}</span><b>${d.getDate()}</b><em>${hm(b.ini)}</em></div>
      <div class="bd"><div class="who">${avatar(st)}${esc(st.nome)}</div>${b.servizi.map(s => `<span class="chip">${esc(s.nome)}</span>`).join('')}${b.stato === 'annullata' ? '<small style="display:block;margin-top:6px;color:var(--wait)">Annullata</small>' : ''}
-     ${!storico ? `<button class="calx" data-cal="${b.id}">📅 Aggiungi al calendario</button><button class="x" data-x="${b.id}" aria-label="Annulla">✕</button>` : ''}</div></div>`; }).join('');
+     <button class="calx" data-cal="${b.id}">📅 Aggiungi al calendario</button><button class="x" data-x="${b.id}" aria-label="Annulla">✕</button></div></div>`; }).join('');
   $('mList').querySelectorAll('[data-cal]').forEach(k => k.onclick = () => { const b = MIE.find(z => z.id === k.dataset.cal); if (b) chiediCalendario(b); });
   $('mList').querySelectorAll('[data-x]').forEach(k => k.onclick = async () => {
     const b = MIE.find(z => z.id === k.dataset.x); if (!b) return;
@@ -363,8 +363,6 @@ function renderMie() {
     catch (x) { avvisa('Non riesco ad annullare. Controlla la connessione e riprova.'); }
   });
 }
-$('mFut').onclick = () => { storico = false; renderMie(); };
-$('mSto').onclick = () => { storico = true; renderMie(); };
 
 /* ---------- profilo ---------- */
 /* Testi legali: segnaposto riempiti con i dati del negozio, righe '## ' come titoli, '- ' come elenchi */
@@ -380,6 +378,7 @@ function renderFid() {
   if (!f.attiva) { el.innerHTML = '<div class="row"><b>In arrivo</b><small>Presto potrai raccogliere punti a ogni visita e ottenere premi.</small></div>'; return; }
   const regBtn = '<button class="cta sec" data-go="pr">Leggi il regolamento</button>';
   if (!utente) { el.innerHTML = `<div class="row"><b>Raccogli punti a ogni visita</b><small>La Fidelity Card è riservata ai clienti registrati nell’app: accedi per vedere i tuoi punti e i premi.</small></div><button class="cta" id="fAcc">Accedi</button>${regBtn}`; $('fAcc').onclick = apriLogin; return; }
+  seguiFid();
   if (!fidOk) { el.innerHTML = '<div class="spin"></div>'; return; }
   const s = window.FID.saldo(FMIE, f, oggi()), premi = (f.premi || []).slice().sort((a, b) => a.punti - b.punti);
   const prossimo = premi.find(p => p.punti > s.saldo), pronti = premi.filter(p => p.punti <= s.saldo);
@@ -471,6 +470,22 @@ $('lReg').onclick = async () => { if (!await consenso()) return; const m = $('lM
 $('lRes').onclick = async () => { const m = $('lMail').value.trim(); if (!/^\S+@\S+\.\S+$/.test(m)) { $('lErr').textContent = 'Scrivi la tua email, poi tocca “Password dimenticata?”.'; return; } try { await sendPasswordResetEmail(auth, m); } catch (e) {} $('lErr').textContent = 'Se l’email è registrata, ti abbiamo inviato un link per scegliere una nuova password.'; };
 
 let unsubMie = null, unsubFid = null, FMIE = [], fidOk = false;
+/* punti Fidelity: si scaricano solo quando il cliente apre la Fidelity Card */
+function seguiFid() {
+  if (unsubFid || !utente) return;
+  const u = utente;
+  unsubFid = onSnapshot(query(colF, where('uid', '==', u.uid)), s => { if (utente !== u) return; FMIE = s.docs.map(d => d.data()).filter(m => !m.annullato); fidOk = true; if (PAG === 'pf') renderFid(); }, () => { fidOk = true; if (PAG === 'pf') renderFid(); });
+}
+/* prenotazioni del cliente: solo da oggi in avanti (servono un indice uid + data nel database;
+   se manca, si usa la ricerca di prima con tutte le prenotazioni del cliente) */
+const mieQ = (uid, tutte) => tutte ? query(colP, where('uid', '==', uid)) : query(colP, where('uid', '==', uid), where('data', '>=', oggi()));
+const senzaIndice = e => e && e.code === 'failed-precondition';
+async function leggiMie(uid) { try { return await getDocs(mieQ(uid)); } catch (e) { if (senzaIndice(e)) return getDocs(mieQ(uid, true)); throw e; } }
+function seguiMie(u, tutte) {
+  const fine = onSnapshot(mieQ(u.uid, tutte), s => { MIE = s.docs.map(d => d.data()); mieOk = true; sincLocali(); if (PAG === 'pm' || PAG === 'ph') mostraP(PAG); },
+    e => { if (!tutte && senzaIndice(e) && utente === u && unsubMie === fine) { unsubMie = seguiMie(u, true); return; } mieOk = true; });
+  return fine;
+}
 onAuthStateChanged(auth, async u => {
   utente = u; PROF = null; MIE = []; mieOk = false; profOk = false;
   if (unsubMie) { unsubMie(); unsubMie = null; }
@@ -481,8 +496,7 @@ onAuthStateChanged(auth, async u => {
     if (!PROF && u.displayName) { const p = u.displayName.split(' '); PROF = { nome: p[0], cogn: p.slice(1).join(' '), tel: '' }; }
     setTimeout(() => { if (PUSH && PROF && PROF.notifiche) attivaPush(false).then(novitaNotifiche); }, 1500);
     proponiAllAvvio();
-    unsubFid = onSnapshot(query(colF, where('uid', '==', u.uid)), s => { FMIE = s.docs.map(d => d.data()).filter(m => !m.annullato); fidOk = true; if (PAG === 'pf') renderFid(); }, () => { fidOk = true; if (PAG === 'pf') renderFid(); });
-    unsubMie = onSnapshot(query(colP, where('uid', '==', u.uid)), s => { MIE = s.docs.map(d => d.data()); mieOk = true; sincLocali(); if (PAG === 'pm' || PAG === 'ph') mostraP(PAG); }, () => { mieOk = true; });
+    unsubMie = seguiMie(u);
   } else if (PAG === 'pm') { STORIA = ['ph']; }
   if (u && consensoDaSalvare) { consensoDaSalvare = false; setDoc(doc(db, 'saloni', SALONE, 'clienti', u.uid), Object.assign({ agg: Date.now() }, { consenso: { termini: true, privacy: true, data: Date.now() } }), { merge: true }).catch(() => {}); }
   renderTesta(); mostraP(PAG === 'pm' ? (u ? PAG : 'ph') : PAG);

@@ -25,6 +25,14 @@ Un solo repository per negozio, con app dei clienti e gestionale del titolare (R
   Per entrare serve un account Firebase (email e password) e il documento `saloni/<salone>/admin/<UID>`
   creato a mano nella console di Firestore (UID da Authentication → Utenti).
 - **`firestore.rules`**: regole di sicurezza di Firestore, da incollare in Firebase → Firestore → Regole.
+- **`firestore.indexes.json`**: indici di Firestore. Oggi uno solo: `prenotazioni` con `uid` crescente + `data` crescente
+  (Firebase → Firestore → Indici → Crea indice, ambito Raccolta). Serve all'app per leggere solo le prenotazioni future del cliente;
+  se manca l'app funziona lo stesso ma legge anche quelle passate.
+- **Letture ridotte (quota gratuita 50.000 al giorno)**: l'app legge solo le comunicazioni non scadute, le prenotazioni del cliente da oggi
+  in avanti (niente storico) e i punti solo quando si apre la Fidelity Card. Il gestionale tiene agenda, fasce bloccate, clienti, rubrica,
+  punti e storico salvati sul dispositivo e scarica solo i cambiamenti: ogni modifica a una prenotazione scritta dal gestionale deve avere
+  `agg: Date.now()`; le fasce bloccate e le assenze non si cancellano ma diventano segnaposto (`busyTolto`). Le comunicazioni scadute si
+  cancellano da sole.
 - **Sito pubblicato (GitHub Pages, ramo `main`, cartella root)**: app in `https://<org>.github.io/<repo>/`,
   gestionale in `…/<repo>/gestionale/`, pagine legali `privacy.html`, `termini.html`, `cancella-account.html`.
   In Firebase → Authentication → Impostazioni → Domini autorizzati va aggiunto `<org>.github.io`.
