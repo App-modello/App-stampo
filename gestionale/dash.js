@@ -64,11 +64,24 @@ function avvisaNotifiche() {
 const unsub = [];
 
 /* ---------- accesso ---------- */
-onAuthStateChanged(auth, async u => {
+/* se internet non risponde mentre si controlla l'accesso non si esce dall'account:
+   compare "Connessione lenta" con "Riprova" e si riprova da soli ogni 10 secondi */
+let rientro = null;
+const entra = async u => {
+  clearTimeout(rientro);
   unsub.splice(0).forEach(f => f()); galOn = false; PL = []; PS = [];
   $('attesa').hidden = true;
   let ok = false;
-  if (u) { try { ok = (await getDoc(doc(db, 'saloni', SALONE, 'admin', u.uid))).exists(); } catch (e) {} }
+  if (u) {
+    try { ok = (await getDoc(doc(db, 'saloni', SALONE, 'admin', u.uid))).exists(); }
+    catch (e) {
+      if (!e || e.code !== 'permission-denied') {
+        $('login').hidden = true; $('app').hidden = true; if (window.attesaLenta) window.attesaLenta(); else $('attesa').hidden = false;
+        rientro = setTimeout(() => { if (auth.currentUser === u) entra(u); }, 10000);
+        return;
+      }
+    }
+  }
   if (u && !ok) { $('lErr').textContent = 'Questo account non ha accesso alla gestione di ' + C.nome + '.'; await signOut(auth); return; }
   /* Eurogestion: un documento eurogestion/<UID> (creato a mano nella console) dà il permesso di sospendere o riattivare il servizio */
   EG = false;
@@ -105,7 +118,8 @@ onAuthStateChanged(auth, async u => {
   /* comunicazioni scadute: si cancellano appena scadono (controllo ogni minuto, senza letture) e una volta al giorno si cercano quelle rimaste */
   const tAv = setInterval(pulisciAvvisi, 60000); unsub.push(() => clearInterval(tAv));
   pulisciAvvisiVecchie();
-});
+};
+onAuthStateChanged(auth, entra);
 $('lIn').onclick = async () => { $('lErr').textContent = ''; try { await signInWithEmailAndPassword(auth, $('lMail').value.trim(), $('lPass').value); } catch (e) { $('lErr').textContent = e.code === 'auth/too-many-requests' ? 'Troppi tentativi, riprova più tardi.' : 'Email o password non corretti.'; } };
 $('lPass').onkeydown = e => { if (e.key === 'Enter') $('lIn').click(); };
 $('esci').onclick = () => signOut(auth);

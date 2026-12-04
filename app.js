@@ -3,6 +3,9 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/fireba
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithPopup, signInWithCredential, GoogleAuthProvider, OAuthProvider, signOut, deleteUser } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, query, where, getDocs, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
+/* i file di Firebase sono arrivati: l'app parte (vedi avvioKo in index.html) */
+window.appAvviata = true;
+const avvioKoEl = document.getElementById('avvioKo'); if (avvioKoEl) avvioKoEl.hidden = true;
 const VERSIONE = '1.0';
 const SALONE = window.APP.salone;
 /* Notifiche push: si accendono e si spengono dal gestionale → Notifiche push → "Invio notifiche attivo"
@@ -48,13 +51,28 @@ let prCfg = false, prAuth = false;
 const prova = () => { if (prCfg && prAuth && window.splashPronto) window.splashPronto(); };
 onSnapshot(doc(db, 'saloni', SALONE), s => { if (s.exists()) { C = Object.assign(cp(window.APP_SEED), window.fasceDaDb(s.data())); window.splashDati && window.splashDati(C); sel = sel.filter(id => serv(id)); ridisegna(); if (window.aggiornaPush) window.aggiornaPush(); } prCfg = true; prova(); }, () => { prCfg = true; prova(); });
 /* orari occupati: si scaricano solo per il giorno che il cliente tocca (il calendario usa solo gli orari del salone) */
-let unsubBusy = null, busyChiave = '';
-function seguiBusy(da, a) {
+/* Se gli orari occupati non arrivano dal server (errore o connessione lenta) NON si mostrano orari liberi:
+   compare "Connessione lenta" con "Riprova" e l'app riprova da sola (subito al ritorno di internet).
+   Gli orari salvati sul telefono non bastano: potrebbero essere vecchi e far vedere libero un orario già preso. */
+let unsubBusy = null, busyChiave = '', busyErr = false, busyTimer = null, busyLento = null, busyTent = 0;
+function seguiBusy(da, a, forza) {
   if (giorno && giorno < da) da = giorno; if (giorno && giorno > a) a = giorno;
-  const k = da + '|' + a; if (k === busyChiave) return; busyChiave = k;
-  if (unsubBusy) unsubBusy(); busyOk = false; BUSY = [];
-  unsubBusy = onSnapshot(query(colB, where('data', '>=', da), where('data', '<=', a)), s => { BUSY = s.docs.map(d => d.data()); busyOk = true; if (PAG === 'p3') renderSlots(); }, () => { busyOk = true; if (PAG === 'p3') renderSlots(); });
+  const k = da + '|' + a; if (k === busyChiave && !forza) return; busyChiave = k;
+  if (unsubBusy) unsubBusy(); unsubBusy = null; clearTimeout(busyTimer); clearTimeout(busyLento); busyOk = false; busyErr = false; BUSY = [];
+  const aggiorna = () => { if (PAG === 'p3') renderSlots(); };
+  busyLento = setTimeout(() => { if (!busyOk && busyChiave === k) { busyErr = true; aggiorna(); } }, 10000);
+  const stop = onSnapshot(query(colB, where('data', '>=', da), where('data', '<=', a)), { includeMetadataChanges: true }, s => {
+    if (busyChiave !== k || s.metadata.fromCache) return;
+    clearTimeout(busyLento); BUSY = s.docs.map(d => d.data()); busyOk = true; busyErr = false; busyTent = 0; aggiorna();
+  }, () => {
+    if (busyChiave !== k) return;
+    clearTimeout(busyLento); if (unsubBusy === stop) unsubBusy = null; busyOk = false; busyErr = true; BUSY = [];
+    busyTimer = setTimeout(riprovaBusy, Math.min(30000, 3000 * 2 ** busyTent++)); aggiorna();
+  });
+  unsubBusy = stop;
 }
+function riprovaBusy() { clearTimeout(busyTimer); const [da, a] = busyChiave.split('|'); if (da) seguiBusy(da, a, true); if (PAG === 'p3') renderSlots(); }
+window.addEventListener('online', () => { if (busyErr) riprovaBusy(); });
 
 const serv = id => C.servizi.find(s => s.id === id);
 const cat = id => C.categorie.find(c => c.id === id);
@@ -310,7 +328,12 @@ function orariLiberi(k) {
 function renderSlots() {
   if (!giorno) { $('dSlots').innerHTML = ''; $('dMsg').textContent = 'Scegli un giorno.'; return; }
   seguiBusy(giorno, giorno); /* orari occupati solo del giorno scelto */
-  if (!busyOk) { $('dSlots').innerHTML = '<div class="spin"></div>'; return; }
+  if (!busyOk) {
+    $('dMsg').textContent = '';
+    $('dSlots').innerHTML = busyErr ? '<div class="slotErr" role="alert"><b>Connessione lenta</b><span>Non riesco a leggere gli orari liberi. Riprovo da solo appena la connessione torna.</span><button class="cta sec" id="busyRiprova" type="button">Riprova</button></div>' : '<div class="spin"></div>';
+    if (busyErr) $('busyRiprova').onclick = riprovaBusy;
+    return;
+  }
   const l = orariLiberi(giorno);
   $('dSlots').innerHTML = l.map(m => `<button class="slot" data-m="${m}" aria-pressed="${ora === m}">${hm(m)}</button>`).join('');
   $('dMsg').textContent = l.length ? '' : 'Nessun orario libero in questo giorno: provane un altro.';
@@ -342,6 +365,7 @@ $('bConf').onclick = async () => {
     if (att >= C.regole.maxAttive) { b.classList.remove('load'); return E('Hai già ' + att + ' prenotazioni in programma: il massimo è ' + C.regole.maxAttive + '. Annullane una o contatta il salone.'); }
   } catch (x) { b.classList.remove('load'); return E('Non riesco a controllare le tue prenotazioni. Controlla la connessione e riprova.'); }
   await pacPronti(); /* i pacchetti del cliente: servono a sapere quali servizi sono compresi */
+  if (!busyOk) { b.classList.remove('load'); renderSlots(); return E('Non riesco a controllare gli orari liberi. Controlla la connessione e riprova.'); }
   const dur = durTot(), lib = liberiA(giorno, ora, dur);
   if (!lib.length || (giorno === oggi() && ora < oraMin() + C.regole.anticipoMin)) { b.classList.remove('load'); ora = null; await avvisa('Questo orario non è più disponibile: scegline un altro.'); indietro(); return; }
   const conta = id => BUSY.filter(x => x.data === giorno && x.staff === id).length;

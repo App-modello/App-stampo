@@ -321,6 +321,13 @@ main{padding:22px 28px 60px;min-width:0}
  document.querySelectorAll('[data-nome]').forEach(function(e){e.textContent=A.nome||'';});
  document.querySelectorAll('[data-iniziale]').forEach(function(e){e.textContent=(A.nome||'?').charAt(0).toUpperCase();});})();
 </script>
-<script type="module" src="dash.js"></script>
+<!-- Connessione lenta: se dopo 12 secondi la pagina è ancora su "Caricamento…" (o i file di Firebase non arrivano)
+     compare "Connessione lenta" con "Riprova"; quando internet torna riprova da sola -->
+<script>(function(){var k=false;
+ window.attesaLenta=function(){var a=document.getElementById('attesa');if(!a)return;a.hidden=false;if(k)return;k=true;
+  a.innerHTML='<b style="display:block;font-size:1.2rem;color:var(--ink)">Connessione lenta</b><p style="margin:8px 0 18px">Internet non risponde: controlla la connessione. Riprovo da solo appena torna.</p><button class="bt pri" type="button" onclick="location.reload()">Riprova</button>';};
+ setTimeout(function(){var a=document.getElementById('attesa');if(a&&!a.hidden)window.attesaLenta();},12000);
+ window.addEventListener('online',function(){var a=document.getElementById('attesa');if(k&&a&&!a.hidden)location.reload();});})();</script>
+<script type="module" src="dash.js" onerror="window.attesaLenta&&window.attesaLenta()"></script>
 </body>
 </html>
