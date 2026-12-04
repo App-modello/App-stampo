@@ -30,7 +30,7 @@ footer{color:var(--mute);font-size:.82rem;margin-top:20px}
  <header><img id="lg" src="icon-192.png" alt=""><div><b id="nome"></b><span id="sotto"></span></div></header>
  <nav><a href="privacy.html" data-p="privacy">Privacy</a><a href="termini.html" data-p="termini">Termini e condizioni</a><a href="cancella-account.html" data-p="cancella">Cancellazione account</a></nav>
  <main><h1 id="tit"></h1><div id="testo"><p>Caricamento…</p></div></main>
- <footer>Questa pagina mostra i testi aggiornati che il salone pubblica nella sua app. App realizzata da Eurogestion S.A.S. – servizio Radix Salon.</footer>
+ <footer id="piede">Questa pagina mostra i testi aggiornati che il salone pubblica nella sua app. Titolare del trattamento: il salone.</footer>
 </div>
 <script src="config.js"></script>
 <script src="seed.js"></script>
@@ -44,6 +44,8 @@ document.querySelector(`[data-p="${tipo}"]`).setAttribute('aria-current', 'page'
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const html = t => t.split('\n').map(r => r.trim()).filter(Boolean).map(r => r.startsWith('## ') ? `<h3>${esc(r.slice(3))}</h3>` : r.startsWith('- ') ? `<p class="li">${esc(r.slice(2))}</p>` : `<p>${esc(r)}</p>`).join('');
 function mostra(C) {
+  const S = window.SVILUPPATORE || {};
+  if (S.nome) document.getElementById('piede').textContent = 'Questa pagina mostra i testi aggiornati che il salone pubblica nella sua app. Titolare del trattamento: il salone. App fornita da ' + S.nome + (S.servizio ? ' (servizio ' + S.servizio + ')' : '') + ', responsabile del trattamento.';
   document.getElementById('nome').textContent = C.nome || window.APP.nome;
   document.getElementById('sotto').textContent = C.sottotitolo || '';
   if (C.logo) document.getElementById('lg').src = C.logo;

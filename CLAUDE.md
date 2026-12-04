@@ -46,8 +46,9 @@ Un solo repository per negozio, con app dei clienti e gestionale del titolare (R
 - **Dati del negozio** (servizi, orari, staff, testi legali, fidelity, avvisi): NON stanno nel codice.
   Li imposta il titolare del negozio dal **gestionale** e arrivano da Firebase, documento
   `saloni/<APP.salone>`. `seed.js` contiene solo valori di partenza d'esempio e i testi legali standard
-  (con segnaposto `{{...}}`). Eurogestion è indicata nei testi legali come responsabile del trattamento:
-  è corretto per tutte le app.
+  (con segnaposto `{{...}}`). Nei testi legali il **salone è titolare** del trattamento e chi fornisce l'app
+  (Eurogestion o la società in `config.js → sviluppatore`) è **responsabile del trattamento** (art. 28 GDPR):
+  vedi "Testi legali e ruoli" più sotto.
 - **Notifiche push**: `notifiche-cloudflare/` è il programma per Cloudflare (piano gratuito, niente Blaze) che le invia:
   promemoria, comunicazioni, punti Fidelity, clienti assenti alle 10, orario di silenzio. Leggere il suo `LEGGIMI.md`.
   Un solo programma serve tutti i saloni (elenco `SALONI`, una chiave Firebase per salone come segreto Cloudflare).
@@ -72,16 +73,21 @@ Un solo repository per negozio, con app dei clienti e gestionale del titolare (R
   come sul sito: 41,67/250/500 € + IVA); il pannello ne copia una sintesi in `saloni/<salone>/servizio/abbonamento`, che il gestionale mostra
   nella sezione "Abbonamento" (avviso a 7 giorni dalla scadenza). Novità: raccolta `novita` del progetto Eurogestion (lettura pubblica),
   scritte dal pannello e mostrate nella sezione "Novità" di tutti i gestionali. Guida completa: `GUIDA.md` nel repository del pannello.
-- **Testi legali e ruoli**: nei testi per i clienti il **Titolare** del trattamento è **Eurogestion**
-  (`window.SVILUPPATORE` in `seed.js`, modificabile da `config.js → sviluppatore`; segnaposto `{{svil_nome}}`,
-  `{{svil_piva}}`, `{{svil_sede}}`, `{{svil_email}}`). Il **salone** compare col nome (`{{nome}}`) come attività
-  presso cui si prenota e **destinatario** dei dati, titolare autonomo per i propri appuntamenti e clienti: per questo
-  non serve compilare ragione sociale e P.IVA del salone (bastano nome, telefono, email, indirizzo).
-  Le regole tra Eurogestion e il salone stanno nelle condizioni del servizio sul sito (sezione 5), accettate con
-  l'Ordine. Documenti e privacy della piattaforma sono sul sito
+- **Testi legali e ruoli (dal 04/12/2026, linee guida EDPB 07/2020)**: nei testi per i clienti il **Titolare** del
+  trattamento è il **salone** (`{{nome}}`, `{{ragione}}`, `{{piva}}`, `{{indirizzo}}`, `{{email}}`, `{{telefono}}`):
+  è il salone che decide perché e come usare i dati dei suoi clienti. Chi fornisce l'app (`window.SVILUPPATORE` in
+  `seed.js`, modificabile da `config.js → sviluppatore`; segnaposto `{{svil_nome}}`, `{{svil_piva}}`, `{{svil_sede}}`,
+  `{{svil_email}}`, `{{svil_servizio}}`) è **responsabile del trattamento** (art. 28 GDPR): tratta i dati solo per far
+  funzionare il servizio, su istruzione del salone, e non per scopi propri; Google, Cloudflare e GitHub sono
+  sub-responsabili autorizzati dal salone. **Ragione sociale e P.IVA del salone vanno compilate** dal gestionale
+  (Negozio), altrimenti nei testi compare "[da completare]".
+  Con ogni salone serve un **accordo scritto sul trattamento dei dati** (nomina a responsabile), oltre alle
+  condizioni del servizio accettate con l'Ordine. Documenti e privacy della piattaforma sono sul sito
   eurogestionradix.it (repository `Radixsalon-sito`: `condizioni.html`, `privacy.html`). **Sono bozze di partenza:
-  farli rivedere da un professionista**, in particolare l'assetto titolare/destinatario. L'Ordine deve prevedere
-  l'autorizzazione del salone alla pubblicazione negli store a suo nome e l'approvazione specifica delle clausole.
+  farli rivedere da un professionista.** L'Ordine deve prevedere l'autorizzazione del salone alla pubblicazione
+  negli store e l'approvazione specifica delle clausole. Se il fornitore usasse i dati per scopi propri (es.
+  pubblicità tra saloni), per quegli scopi diventerebbe titolare: non farlo senza rivedere i testi.
+  Eccezione: un'app pubblicata dal salone stesso (es. Radici di AMBITO SIMONE) ha un solo titolare per tutto.
 - **Pagine legali per gli store**: lo sviluppatore negli store è Eurogestion, quindi per Google Play e App Store
   l'indirizzo di privacy, termini e cancellazione account è una pagina sul sito di Eurogestion che indica
   Eurogestion come sviluppatore: `https://eurogestionradix.it/app/<nome>/privacy.html`. Si crea dal repository

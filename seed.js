@@ -73,9 +73,11 @@ window.APP_SEED.privacy = `## Informativa sul trattamento dei dati personali
 Ai sensi degli articoli 13 e 14 del Regolamento (UE) 2016/679 ("GDPR") e del D.Lgs. 196/2003, come modificato dal D.Lgs. 101/2018, ti spieghiamo come trattiamo i tuoi dati quando usi l'app e il sito di prenotazione di {{nome}}.
 
 ## 1. Titolare del trattamento
-{{svil_nome}}, con sede in {{svil_sede}}, P.IVA {{svil_piva}}. Email: {{svil_email}}.
-{{svil_nome}} sviluppa e gestisce l'app e il sito di prenotazione di {{nome}}, nell'ambito del servizio Radix Salon.
-{{nome}} (di seguito "il Salone") è l'attività presso cui prenoti: riceve i dati delle tue prenotazioni e del tuo profilo e li usa per eseguire i servizi richiesti e contattarti, come titolare autonomo per la gestione dei propri appuntamenti e clienti.
+Il titolare del trattamento è {{nome}} (di seguito "il Salone"), l'attività presso cui prenoti: {{ragione}}, P.IVA {{piva}}, {{indirizzo}}. Email: {{email}}. Telefono: {{telefono}}.
+Il Salone decide perché e come vengono usati i dati dei propri clienti: per gestire appuntamenti, Fidelity Card, pacchetti di servizi e avvisi.
+
+## Chi fornisce l'app (responsabile del trattamento)
+L'app e il sito di prenotazione sono forniti e gestiti per conto del Salone da {{svil_nome}}, con sede in {{svil_sede}}, P.IVA {{svil_piva}}, nell'ambito del servizio {{svil_servizio}}. Il fornitore tratta i dati solo per far funzionare e assistere il servizio, secondo le istruzioni del Salone e sulla base di un accordo scritto, come responsabile del trattamento (art. 28 GDPR). Non usa i dati per scopi propri. Per problemi tecnici dell'app: {{svil_email}}.
 
 ## 2. Quali dati trattiamo
 - Dati dell'account: nome, cognome, indirizzo email, numero di telefono e, se scegli di caricarla, la foto del profilo.
@@ -90,7 +92,7 @@ Non trattiamo dati sanitari o altre categorie particolari di dati. Ti chiediamo 
 ## 3. Perché li trattiamo e su quale base giuridica
 a) Creare e gestire il tuo account, le tue prenotazioni e i pacchetti di servizi che richiedi, mostrarti gli orari disponibili, ricordarti gli appuntamenti e contattarti in caso di modifiche o annullamenti. Base giuridica: esecuzione del servizio richiesto (art. 6.1.b GDPR).
 b) Adempiere agli obblighi di legge, ad esempio fiscali e contabili. Base giuridica: obbligo legale (art. 6.1.c GDPR).
-c) Garantire la sicurezza dell'app, prevenire abusi e tutelare i diritti del Titolare. Base giuridica: legittimo interesse (art. 6.1.f GDPR).
+c) Garantire la sicurezza dell'app, prevenire abusi e tutelare i diritti del Salone. Base giuridica: legittimo interesse (art. 6.1.f GDPR).
 d) Conservare la prova dell'accettazione dei Termini e dell'Informativa. Base giuridica: legittimo interesse e obbligo di responsabilizzazione (art. 5.2 GDPR).
 e) Inviarti, se attivi le notifiche, promemoria degli appuntamenti, avvisi del Salone (per esempio chiusure e cambi di orario) e avvisi sui punti della Fidelity Card. Base giuridica: esecuzione del servizio richiesto (art. 6.1.b GDPR) e, per accedere alle notifiche del telefono, la tua autorizzazione.
 f) Inviarti, solo se lo accetti con una scelta separata e facoltativa, notifiche con promozioni, offerte e inviti a tornare se non prenoti da tempo (in questo caso si usa solo la data dell'ultimo appuntamento). Base giuridica: consenso (art. 6.1.a GDPR e art. 130 D.Lgs. 196/2003), che puoi ritirare in qualsiasi momento dal Profilo, senza conseguenze sulle prenotazioni.
@@ -100,8 +102,8 @@ I tuoi dati non sono usati per pubblicità di terzi, non sono venduti e non sono
 Nome, cognome, email e telefono sono necessari per prenotare: senza non è possibile fornire il servizio. La foto del profilo e le note sono facoltative.
 
 ## 5. Come trattiamo i dati e chi li riceve
-I dati sono trattati con strumenti elettronici e misure di sicurezza adeguate. Possono accedervi il Titolare e il personale del Salone autorizzato. Il Salone usa i dati solo per gestire i tuoi appuntamenti, la Fidelity Card, i pacchetti di servizi e gli avvisi.
-Per far funzionare l'app ci serviamo di fornitori che agiscono come responsabili del trattamento:
+I dati sono trattati con strumenti elettronici e misure di sicurezza adeguate. Possono accedervi il titolare e il personale del Salone autorizzato e, solo quando serve per far funzionare o assistere il servizio, il fornitore dell'app. Il Salone usa i dati solo per gestire i tuoi appuntamenti, la Fidelity Card, i pacchetti di servizi e gli avvisi.
+Per far funzionare l'app il fornitore si serve, con l'autorizzazione del Salone, di questi altri fornitori, che agiscono come ulteriori responsabili del trattamento:
 - Google Ireland Limited (Google Firebase): autenticazione, archiviazione dei dati e consegna delle notifiche. Il database si trova in data center dell'Unione Europea; i dati di accesso degli utenti (Firebase Authentication) sono trattati da Google negli Stati Uniti, nel rispetto del capo V del GDPR.
 - Cloudflare, Inc.: preparazione e invio delle notifiche, se le attivi. Conserva il testo del messaggio e il codice del telefono solo fino all'invio, e un elenco tecnico dei messaggi già inviati per 130 giorni.
 - GitHub, Inc.: pubblicazione del sito e dei file dell'app, con registri tecnici di accesso.
@@ -117,7 +119,7 @@ I dati non sono diffusi. Possono essere comunicati alle autorità solo se richie
 
 ## 7. I tuoi diritti
 Puoi chiedere in qualsiasi momento di accedere ai tuoi dati, correggerli, cancellarli, limitarne il trattamento, riceverli in un formato leggibile (portabilità) e opporti al trattamento basato sul legittimo interesse (articoli 15–22 GDPR).
-Puoi modificare i tuoi dati dalla sezione Profilo dell'app e cancellare l'account con "Cancella profilo". Per le altre richieste scrivi a {{svil_email}}. Per i dati che tratta il Salone puoi rivolgerti anche al Salone.
+Puoi modificare i tuoi dati dalla sezione Profilo dell'app e cancellare l'account con "Cancella profilo". Per le altre richieste scrivi al Salone: {{email}}. Se scrivi al fornitore dell'app ({{svil_email}}), la tua richiesta viene girata subito al Salone.
 Se ritieni che il trattamento violi il GDPR puoi presentare reclamo al Garante per la protezione dei dati personali (www.garanteprivacy.it).
 
 ## 8. Minori
@@ -133,7 +135,7 @@ Se le attivi, ricevi promemoria degli appuntamenti, avvisi del Salone e avvisi s
 Questa Informativa può essere aggiornata. La versione in vigore è sempre disponibile nell'app, nella sezione Profilo.`;
 
 window.APP_SEED.termini = `## Termini e condizioni d'uso
-Questi Termini regolano l'uso dell'app e del sito di prenotazione di {{nome}} (di seguito "il Salone"), forniti da {{svil_nome}}, P.IVA {{svil_piva}}, con sede in {{svil_sede}} (di seguito "lo Sviluppatore"), nell'ambito del servizio Radix Salon. Registrandoti e usando il servizio dichiari di averli letti e di accettarli.
+Questi Termini regolano l'uso dell'app e del sito di prenotazione di {{nome}} (di seguito "il Salone"), forniti per conto del Salone da {{svil_nome}}, P.IVA {{svil_piva}}, con sede in {{svil_sede}} (di seguito "lo Sviluppatore"), nell'ambito del servizio {{svil_servizio}}. Registrandoti e usando il servizio dichiari di averli letti e di accettarli.
 
 ## 1. Il servizio
 L'app permette di consultare i servizi e il listino, vedere gli orari disponibili, prenotare, consultare e annullare i propri appuntamenti e richiedere i pacchetti di servizi proposti dal Salone. Il servizio è gratuito. L'app non gestisce pagamenti: i servizi e i pacchetti si pagano direttamente in salone. I pacchetti seguono il regolamento dei pacchetti, consultabile nell'app.
@@ -184,10 +186,11 @@ Puoi cancellare il tuo account in qualsiasi momento con "Cancella profilo". Le p
 Il Salone può aggiornare questi Termini. Le modifiche importanti ti verranno segnalate nell'app. Continuando a usare il servizio dopo l'aggiornamento le accetti.
 
 ## 14. Legge applicabile e contatti
-Questi Termini sono regolati dalla legge italiana. Per le controversie con i consumatori è competente il foro del luogo di residenza o domicilio del consumatore. Per i servizi e gli appuntamenti rivolgiti al Salone: {{email}} – {{telefono}}. Per problemi tecnici dell'app e per la privacy scrivi allo Sviluppatore: {{svil_email}}.`;
+Questi Termini sono regolati dalla legge italiana. Per le controversie con i consumatori è competente il foro del luogo di residenza o domicilio del consumatore. Per i servizi, gli appuntamenti e la privacy rivolgiti al Salone: {{email}} – {{telefono}}. Per problemi tecnici dell'app scrivi allo Sviluppatore: {{svil_email}}.`;
 
-/* Chi sviluppa e fornisce l'app (servizio Radix Salon). Cambia solo se l'app è fornita da un'altra società (config.js → sviluppatore). */
-window.SVILUPPATORE = Object.assign({ nome: 'Eurogestion S.A.S. di Di Fiore Rosa', piva: '05812141215', sede: 'Via Argine 572, 80147 Napoli (NA)', email: 'info@eurogestionradix.it', sito: 'https://eurogestionradix.it' }, (window.APP && window.APP.sviluppatore) || {});
+/* Chi sviluppa e fornisce l'app: nei testi legali è il fornitore e "responsabile del trattamento" (art. 28 GDPR);
+   il titolare del trattamento è il salone. Cambia solo se l'app è fornita da un'altra società (config.js → sviluppatore). */
+window.SVILUPPATORE = Object.assign({ nome: 'Eurogestion S.A.S. di Di Fiore Rosa', piva: '05812141215', sede: 'Via Argine 572, 80147 Napoli (NA)', email: 'info@eurogestionradix.it', sito: 'https://eurogestionradix.it', servizio: 'Radix Salon' }, (window.APP && window.APP.sviluppatore) || {});
 
 /* Riempie i segnaposto con i dati del negozio; quelli mancanti restano evidenti */
 window.compilaLegale = (testo, c) => {
@@ -195,7 +198,7 @@ window.compilaLegale = (testo, c) => {
   const durata = m => !m ? 'il momento stesso' : m % 1440 === 0 ? (m / 1440) + (m === 1440 ? ' giorno' : ' giorni') : m % 60 === 0 ? (m / 60) + (m === 60 ? ' ora' : ' ore') : m + ' minuti';
   const v = { nome: c.nome, ragione: c.ragioneSociale, piva: c.piva, indirizzo: c.indirizzo, email: c.email, telefono: c.telefono,
     giorniMax: R.giorniMax, maxAttive: R.maxAttive, maxServizi: R.maxServizi, annullo: durata(R.annulloMin), anticipo: durata(R.anticipoMin),
-    svil_nome: window.SVILUPPATORE.nome, svil_piva: window.SVILUPPATORE.piva, svil_sede: window.SVILUPPATORE.sede, svil_email: window.SVILUPPATORE.email, svil_sito: window.SVILUPPATORE.sito };
+    svil_nome: window.SVILUPPATORE.nome, svil_piva: window.SVILUPPATORE.piva, svil_sede: window.SVILUPPATORE.sede, svil_email: window.SVILUPPATORE.email, svil_sito: window.SVILUPPATORE.sito, svil_servizio: window.SVILUPPATORE.servizio };
   return String(testo || '').replace(/\{\{(\w+)\}\}/g, (_, k) => (v[k] !== undefined && v[k] !== '' && v[k] !== null) ? String(v[k]) : mancante);
 };
 

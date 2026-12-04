@@ -30,9 +30,11 @@ window.APP = {
   /* Marchio della schermata iniziale: 'semplice' (solo la scritta) oppure 'radici' (le radici crescono dalle lettere) */
   marchio: 'semplice',
 
-  /* Chi sviluppa e fornisce l'app. Compare nei testi legali come "sviluppatore" e "responsabile del trattamento".
-     Di solito resta quello di Eurogestion: togli il commento solo se l'app è fornita da un'altra società. */
-  // sviluppatore: { nome: 'Nome società', piva: '00000000000', sede: 'Via ..., CAP Città (XX)', email: 'info@esempio.it', sito: 'https://esempio.it' },
+  /* Chi sviluppa e fornisce l'app. Nei testi legali è lo "Sviluppatore" e il "responsabile del trattamento" (art. 28 GDPR);
+     il titolare del trattamento è il salone (ragione sociale e P.IVA si inseriscono dal gestionale → Negozio).
+     Di solito resta quello di Eurogestion: togli il commento solo se l'app è fornita da un'altra società.
+     "servizio" è il nome commerciale del servizio app + gestionale. */
+  // sviluppatore: { nome: 'Nome società', piva: '00000000000', sede: 'Via ..., CAP Città (XX)', email: 'info@esempio.it', sito: 'https://esempio.it', servizio: 'Nome del servizio' },
 
   /* Repository GitHub dell'app (proprietario/nome): da qui l'APK scarica gli aggiornamenti */
   repository: 'App-modello/App-stampo',
