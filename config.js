@@ -32,7 +32,7 @@ window.APP = {
 
   /* Chi sviluppa e fornisce l'app. Nei testi legali è lo "Sviluppatore" e il "responsabile del trattamento" (art. 28 GDPR);
      il titolare del trattamento è il salone (ragione sociale e P.IVA si inseriscono dal gestionale → Negozio).
-     Di solito resta quello di Eurogestion: togli il commento solo se l'app è fornita da un'altra società.
+     Di solito resta quello predefinito in seed.js (AMBITO SIMONE, servizio Radici): togli il commento solo se l'app è fornita da un'altra società.
      "servizio" è il nome commerciale del servizio app + gestionale. */
   // sviluppatore: { nome: 'Nome società', piva: '00000000000', sede: 'Via ..., CAP Città (XX)', email: 'info@esempio.it', sito: 'https://esempio.it', servizio: 'Nome del servizio' },
 
@@ -40,9 +40,9 @@ window.APP = {
   repository: 'App-modello/App-stampo',
   /* Indirizzo del sito pubblicato (GitHub Pages), con la barra finale: serve per i link a privacy e termini */
   sito: 'https://app-modello.github.io/App-stampo/',
-  /* Indirizzo delle pagine legali PER GLI STORE, sul sito di Eurogestion (lo sviluppatore): privacy, termini e cancellazione account.
-     Si creano con crea-pagina-app.py nel repository Radixsalon-sito. Lascia vuoto per usare 'sito' qui sopra. */
-  sitoStore: '',  // es. 'https://eurogestionradix.it/app/nomeapp/'
+  /* Indirizzo delle pagine legali PER GLI STORE, sul sito di chi pubblica l'app (oggi AMBITO SIMONE): privacy, termini e cancellazione account.
+     Si creano aggiungendo l'app all'elenco APPS di crea-sito.mjs (sito ambitosimone.it). Lascia vuoto per usare 'sito' qui sopra. */
+  sitoStore: '',  // es. 'https://ambitosimone.it/app/nomeapp/'
 
   /* Indirizzo del campanello del servizio notifiche su Cloudflare (notifiche-cloudflare/LEGGIMI.md), es. 'https://radix-notifiche.<account>.workers.dev/campanello'.
      Con il campanello il gestionale fa partire subito le notifiche di punti, spostamenti, annullamenti e comunicazioni. Vuoto = solo il controllo di ogni pochi minuti. */

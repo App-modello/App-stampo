@@ -190,7 +190,8 @@ Questi Termini sono regolati dalla legge italiana. Per le controversie con i con
 
 /* Chi sviluppa e fornisce l'app: nei testi legali è il fornitore e "responsabile del trattamento" (art. 28 GDPR);
    il titolare del trattamento è il salone. Cambia solo se l'app è fornita da un'altra società (config.js → sviluppatore). */
-window.SVILUPPATORE = Object.assign({ nome: 'Eurogestion S.A.S. di Di Fiore Rosa', piva: '05812141215', sede: 'Via Argine 572, 80147 Napoli (NA)', email: 'info@eurogestionradix.it', sito: 'https://eurogestionradix.it', servizio: 'Radix Salon' }, (window.APP && window.APP.sviluppatore) || {});
+/* Dal 04/12/2026 le nuove app sono fornite da AMBITO SIMONE (servizio Radici), su decisione del titolare. */
+window.SVILUPPATORE = Object.assign({ nome: 'Ambito Simone (ditta individuale)', piva: '09880261210', sede: 'Via della Libertà 5, 80021 Afragola (NA)', email: 'info@ambitosimone.it', sito: 'https://ambitosimone.it', servizio: 'Radici' }, (window.APP && window.APP.sviluppatore) || {});
 
 /* Riempie i segnaposto con i dati del negozio; quelli mancanti restano evidenti */
 window.compilaLegale = (testo, c) => {

@@ -1,7 +1,8 @@
 # App-stampo – istruzioni per Claude
 
 Questo repository è lo **stampo** da cui nascono le app di prenotazione per negozi
-(parrucchieri, estetiste, barbieri…) del servizio Radix Salon di Eurogestion.
+(parrucchieri, estetiste, barbieri…). **Dal 04/12/2026 le nuove app sono fornite e pubblicate da AMBITO SIMONE**
+(servizio "Radici", sito ambitosimone.it, account Play "Radici"); prima era il servizio Radix Salon di Eurogestion.
 È nato da Radici (`Radici-app/Radici`), la prima app in produzione.
 
 ## Regole di lavoro (decise dal titolare)
@@ -88,7 +89,11 @@ Un solo repository per negozio, con app dei clienti e gestionale del titolare (R
   negli store e l'approvazione specifica delle clausole. Se il fornitore usasse i dati per scopi propri (es.
   pubblicità tra saloni), per quegli scopi diventerebbe titolare: non farlo senza rivedere i testi.
   Eccezione: un'app pubblicata dal salone stesso (es. Radici di AMBITO SIMONE) ha un solo titolare per tutto.
-- **Pagine legali per gli store**: lo sviluppatore negli store è Eurogestion, quindi per Google Play e App Store
+- **Pagine legali per gli store (nuove app, dal 04/12/2026)**: chi pubblica è AMBITO SIMONE, quindi le pagine vanno sul
+  suo sito, `https://ambitosimone.it/app/<id>/privacy.html`, `termini.html`, `cancella-account.html` (elenco `APPS` di
+  `crea-sito.mjs` nella cartella di lavoro del sito ambitosimone.it; oggi lo script tratta i testi di Radici in modo
+  speciale: alla prima app nuova va adattato per usare le pagine dello stampo). Poi `sitoStore` in `config.js`. Le righe qui sotto valgono per le app pubblicate da Eurogestion.
+- **Pagine legali per gli store (app di Eurogestion)**: lo sviluppatore negli store è Eurogestion, quindi per Google Play e App Store
   l'indirizzo di privacy, termini e cancellazione account è una pagina sul sito di Eurogestion che indica
   Eurogestion come sviluppatore: `https://eurogestionradix.it/app/<nome>/privacy.html`. Si crea dal repository
   `Radixsalon-sito` con `python3 crea-pagina-app.py <cartella-app> <nome> "<Nome app>"` (copia privacy.html,
