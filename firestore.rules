@@ -135,6 +135,11 @@ service cloud.firestore {
         allow write: if staffScrive();
       }
       // Fidelity Card: punti dei clienti. Li scrive solo il salone; ogni cliente legge solo i suoi
+      // date da cui si contano i punti di ogni cliente (i movimenti più vecchi, scaduti, sono stati tolti): solo il salone
+      match /fidelity/{nome} {
+        allow read: if staffSalone();
+        allow write: if staffScrive();
+      }
       match /punti/{id} {
         allow read: if staffSalone() || (request.auth != null && resource.data.uid == request.auth.uid);
         allow write: if staffScrive();

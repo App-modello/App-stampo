@@ -58,6 +58,8 @@ let C = cp(window.APP_SEED), D = null, sporco = false, P = [], CL = [], BK = [],
 /* storico: al primo accesso solo gli ultimi 3 mesi (vedi caricaStorico) */
 const GIORNI_PRIMO = 90, STORICO_TUTTO = ['clienti', 'ritardatari', 'statistiche'];
 let storicoDa = '', estendendo = null;
+/* punti Fidelity: tutti i movimenti salvati sul dispositivo e, per cliente, la data da cui si contano (vedi pulisciPunti) */
+let FMtutti = [], PUNTI_DA = null, chiusureOk = false, puntiServer = false, pulitoPunti = false;
 
 /* Campanello: subito dopo punti, spostamenti, annullamenti e comunicazioni avvisa il servizio delle notifiche (Cloudflare),
    così il cliente riceve la notifica in pochi secondi. Manda solo il pass di accesso, nessun dato.
@@ -74,7 +76,7 @@ const unsub = [];
 let rientro = null;
 const entra = async u => {
   clearTimeout(rientro);
-  unsub.splice(0).forEach(f => f()); galOn = false; PL = []; PS = []; storicoDa = '';
+  unsub.splice(0).forEach(f => f()); galOn = false; PL = []; PS = []; storicoDa = ''; FMtutti = []; PUNTI_DA = null; chiusureOk = puntiServer = pulitoPunti = false;
   $('attesa').hidden = true;
   let ok = false;
   if (u) {
@@ -116,7 +118,9 @@ const entra = async u => {
   pulisciStorico();
 
   cacheSync(colR, 'rubrica', d => Object.assign({ id: d.id }, d.data()), l => { RB = l; ridisegna(); });
-  cacheSync(colF, 'punti', d => Object.assign({ id: d.id }, d.data()), l => { FM = l.filter(m => !m.annullato); ridisegna(); });
+  cacheSync(colF, 'punti', d => Object.assign({ id: d.id }, d.data()), (l, daServer) => { FMtutti = l; if (daServer) puntiServer = true; filtraPunti(); ridisegna(); provaPulizia(); });
+  unsub.push(onSnapshot(doc(db, 'saloni', SALONE, 'fidelity', 'chiusure'), { includeMetadataChanges: true }, s => { PUNTI_DA = (s.exists() && s.data().k) || {}; if (!s.metadata.fromCache) chiusureOk = true; filtraPunti(); ridisegna(); provaPulizia(); }, () => {}));
+  setTimeout(provaPulizia, 60000);
   /* pacchetti dei clienti: salvati su questo dispositivo, da Firebase arrivano solo le richieste nuove e i cambiamenti */
   pacchettiSync((l, pronto) => { PK = l; storicoPacchetti(); if (pronto) { controllaPacchetti(l); manutenzionePac(); collegaPacchetti(); } ridisegna(); });
   /* comunicazioni: in tempo reale solo le ultime 20; quelle senza data di creazione si cercano una volta sola per dispositivo */
@@ -1480,7 +1484,7 @@ async function cacheSync(col, nome, leggi, aggiorna) {
     s.docChanges().forEach(ch => { if (ch.type === 'removed') { if (pieno) delete c.docs[ch.doc.id]; return; } const d = leggi(ch.doc); c.docs[ch.doc.id] = d; });
     const m = Math.max(0, ...Object.values(c.docs).map(d => +d.agg || 0)); c.ultimo = Math.max(c.ultimo || 0, m || Date.now() - 86400e3 * 3650);
     if (!(s.metadata && s.metadata.fromCache)) idb.set(k, c);
-    aggiorna(Object.values(c.docs));
+    aggiorna(Object.values(c.docs), !(s.metadata && s.metadata.fromCache));
     /* dopo il primo scaricamento completo non si resta in ascolto di tutta la raccolta (a ogni risveglio del dispositivo la riscaricherebbe):
        si passa subito all'ascolto delle sole novità */
     if (pieno && !passato && !(s.metadata && s.metadata.fromCache)) { passato = true; setTimeout(() => { if (stop) stop(); cacheSync(col, nome, leggi, aggiorna); }, 0); }
@@ -1795,6 +1799,51 @@ async function allineaRiepilogo(forza) {
    La data di oggi è quella del server del sito: se il dispositivo non è d'accordo (più di 2 giorni di differenza) o il server non risponde,
    non si cancella niente. Punti Fidelity, clienti, rubrica, avvisi e galleria non si toccano. */
 const MESI_STORICO = 24;
+/* Punti Fidelity scaduti da più di un mese: non cambiano più nessun saldo, quindi si tolgono da Firebase (un dispositivo nuovo non li scarica più).
+   Per ogni cliente si sceglie una data "da cui si contano i movimenti": prima di quella data tutti i punti sono scaduti da almeno un mese
+   (con la scadenza scelta nelle impostazioni: dopo N mesi o annuale) e, togliendo i movimenti più vecchi, i punti ancora validi
+   (quanti, con quale scadenza) e i punti tolti in sospeso restano identici; se non è così si aspetta. La data si salva in fidelity/chiusure,
+   così anche i dispositivi che hanno ancora salvati i movimenti vecchi li ignorano. I movimenti annullati da più di 30 giorni si cancellano.
+   Una volta al giorno, con la data del server, le impostazioni vere del salone e i punti aggiornati dal server. */
+const MAX_PULIZIA_PUNTI = 2000;
+const filtraPunti = () => { FM = FMtutti.filter(m => !m.annullato && !(PUNTI_DA && PUNTI_DA[m.uid] && m.data < PUNTI_DA[m.uid])); };
+function provaPulizia() { if (puntiServer && chiusureOk && salOk && !pulitoPunti) { pulitoPunti = true; setTimeout(pulisciPunti, 20000); } }
+async function pulisciPunti() {
+  if (!chiusureOk || !salOk || !C.fidelity || !FMtutti.length) return;
+  const oggi = await oggiServer(); if (!oggi) return;
+  const oggiK = iso(oggi), f = C.fidelity, FID = window.FID, DA = PUNTI_DA || {};
+  try { if (localStorage.getItem('pulisciPunti') === oggiK) return; } catch (e) {}
+  const prima = k => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() - 1); return iso(d); };
+  const morto = k => FID.piuMesi(FID.scadDi(k, f), 1) <= oggiK;
+  /* "fine" = primo giorno i cui punti non sono ancora scaduti da un mese: tutti i giorni prima lo sono */
+  let fine = oggiK; for (let i = 0; i < 4000 && !morto(prima(fine)); i++) fine = prima(fine);
+  const firma = L => { const s = FID.saldo(L, f, oggiK); return JSON.stringify([s.vivi, s.debito]); };
+  const per = {}, nuovi = {}, via = [];
+  FMtutti.forEach(m => {
+    if (DA[m.uid] && m.data < DA[m.uid]) { via.push(m.id); return; } /* già fuori conto: rimasti solo su questo dispositivo */
+    if (m.annullato) { if ((+m.agg || 0) < oggi.getTime() - 30 * 864e5) via.push(m.id); return; }
+    if (m.uid && typeof m.data === 'string') (per[m.uid] = per[m.uid] || []).push(m);
+  });
+  if (morto(prima(fine))) for (const [uid, L] of Object.entries(per)) {
+    const tutti = firma(L), date = [...new Set(L.map(m => m.data).filter(d => d < fine))].sort().reverse();
+    for (const K of [fine].concat(date)) {
+      if (K <= (DA[uid] || '')) break;
+      const resto = L.filter(m => m.data >= K); if (resto.length === L.length) break;
+      if (firma(resto) === tutti) { nuovi[uid] = K; L.forEach(m => { if (m.data < K) via.push(m.id); }); break; }
+    }
+  }
+  try {
+    if (Object.keys(nuovi).length) await setDoc(doc(db, 'saloni', SALONE, 'fidelity', 'chiusure'), { k: nuovi, agg: Date.now() }, { merge: true });
+    const lista = [...new Set(via)].slice(0, MAX_PULIZIA_PUNTI);
+    for (let i = 0; i < lista.length; i += 400) { const w = writeBatch(db); lista.slice(i, i + 400).forEach(id => w.delete(doc(colF, id))); await w.commit(); }
+    if (lista.length) {
+      const tolti = new Set(lista), k = chiaveC('punti'), c = await idb.get(k);
+      if (c) { lista.forEach(id => delete c.docs[id]); await idb.set(k, c); }
+      FMtutti = FMtutti.filter(m => !tolti.has(m.id)); filtraPunti();
+    }
+    try { localStorage.setItem('pulisciPunti', oggiK); } catch (e) {}
+  } catch (e) { /* es. servizio sospeso o senza connessione: si riprova alla prossima apertura */ }
+}
 async function oggiServer() {
   try {
     const r = await fetch(location.href.split('#')[0], { method: 'HEAD', cache: 'no-store' });

@@ -317,7 +317,7 @@ window.FID = (() => {
     });
     const vivi = cred.filter(c => c.scad > oggi && c.resto > 0), tra30 = piuMesi(oggi, 1);
     const scadenza = vivi.filter(c => c.scad <= tra30).reduce((a, c) => { a.punti += c.resto; a.data = a.data && a.data < c.scad ? a.data : c.scad; return a; }, { punti: 0, data: '' });
-    return { saldo: vivi.reduce((a, c) => a + c.resto, 0), scadenza };
+    return { saldo: vivi.reduce((a, c) => a + c.resto, 0), scadenza, vivi: vivi.map(c => ({ scad: c.scad, resto: c.resto })), debito };
   };
   /* quante volte un bonus è già stato dato a un cliente in quel mese (escluso un movimento) */
   const usiMese = (movs, uid, bid, k, tranneId) => movs.filter(m => m.uid === uid && m.bonus === bid && String(m.data).slice(0, 7) === String(k).slice(0, 7) && m.id !== tranneId).length;
