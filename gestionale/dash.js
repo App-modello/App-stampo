@@ -97,7 +97,7 @@ const entra = async u => {
   caricaNovita();
   unsub.push(onSnapshot(SAL, s => { C = Object.assign(cp(window.APP_SEED), s.exists() ? window.fasceDaDb(s.data()) : {}); $('sNome').textContent = C.nome; if (!sporco) { D = cp(C); render(); }
     /* riepilogo dei giorni: si allinea quando arrivano le impostazioni vere (servono per i giorni completi) e se cambia soloRiepilogo */
-    if (s.exists() && salOk !== String(C.soloRiepilogo === true)) { salOk = String(C.soloRiepilogo === true); allineaRiepilogo(); } }));
+    if (s.exists() && salOk !== String(C.soloRiepilogo !== false)) { salOk = String(C.soloRiepilogo !== false); allineaRiepilogo(); } }));
   const vive = ['agenda', 'clienti', 'ritardatari', 'statistiche'], fermo = () => document.activeElement && (document.activeElement.matches('input[type=search],#cQ,#sQ') || ($('vista').contains(document.activeElement) && document.activeElement.matches('input,textarea,select')));
   const ridisegna = () => { if ((vive.includes(vista) || (vista === 'fidelity' && ['giornata', 'clienti'].includes(fTab)) || (vista === 'pacchetti' && kTab === 'clienti')) && $('mod').hidden && !fermo()) render(); };
   /* prenotazioni dagli ultimi 7 giorni in avanti (agenda): salvate su questo dispositivo, da Firebase arrivano solo quelle nuove o cambiate (agendaSync).
@@ -1727,13 +1727,13 @@ function ripara(b) {
   conRiepilogo([{ data: b.data, id: b.id, v: b.stato === 'annullata' ? null : { i: b.ini, f: b.fine, s: b.staff } }]).catch(() => riparate.delete(chiave));
 }
 /* Allineamento completo del riepilogo con gli orari occupati uno per uno (raccolta "busy", che tutte le app scrivono):
-   la prima volta (così entrano le prenotazioni già esistenti) e quando il salone passa a soloRiepilogo.
+   la prima volta (così entrano le prenotazioni già esistenti) e quando cambia soloRiepilogo (acceso se manca).
    Lo fa il gestionale da solo, una volta; costa una lettura per ogni orario occupato futuro, poi mai più. */
 let allineando = false;
 async function allineaRiepilogo(forza) {
   if (allineando) return; allineando = true;
   try {
-    const solo = C.soloRiepilogo === true;
+    const solo = C.soloRiepilogo !== false;
     if (!forza) { const s = await getDocFromServer(refRiep), st = s.exists() ? s.data() : {}; if (st.allineato && (!solo || st.solo)) return; }
     const oggiK = iso(new Date());
     const [bs, gs] = await Promise.all([getDocs(query(colB, where('data', '>=', oggiK), where('data', '<', '9'))), getDocs(query(colGi, where(documentId(), '>=', oggiK)))]);

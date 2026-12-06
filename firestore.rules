@@ -95,10 +95,10 @@ service cloud.firestore {
         allow create, update: if staffScrive() || (request.auth != null && nome == 'pieni' && pieniClienteOk());
         allow delete: if staffScrive();
       }
-      // con soloRiepilogo = true (documento del salone, quando tutte le app sono aggiornate) una prenotazione del cliente
-      // è accettata solo se nello stesso invio aggiorna anche il riepilogo del suo giorno: le app vecchie non possono più prenotare
+      // una prenotazione del cliente è accettata solo se nello stesso invio aggiorna anche il riepilogo del suo giorno
+      // (le app vecchie non possono prenotare); solo con soloRiepilogo = false nel documento del salone si accettano anche senza
       function riepilogoOk(id) {
-        return get(/databases/$(database)/documents/saloni/$(sid)).data.get('soloRiepilogo', false) != true
+        return get(/databases/$(database)/documents/saloni/$(sid)).data.get('soloRiepilogo', true) == false
           || id in getAfter(/databases/$(database)/documents/saloni/$(sid)/giorni/$(request.resource.data.data)).data.get('o', {});
       }
 

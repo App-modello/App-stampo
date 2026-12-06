@@ -57,14 +57,13 @@ onSnapshot(doc(db, 'saloni', SALONE), s => { if (s.exists()) { C = Object.assign
    compare "Connessione lenta" con "Riprova" e l'app riprova da sola (subito al ritorno di internet).
    Gli orari salvati sul telefono non bastano: potrebbero essere vecchi e far vedere libero un orario già preso. */
 /* Gli orari occupati si leggono dal riepilogo del giorno (giorni/<data>): un solo documento, quindi 1 lettura anche a giorno pieno.
-   Finché esistono app vecchie, che scrivono gli orari occupati solo uno per uno (raccolta "busy"), si leggono anche quelli.
-   Quando tutte le app sono aggiornate il salone mette soloRiepilogo = true (documento del salone, nella console di Firebase)
-   e si legge solo il riepilogo; da quel momento le regole accettano solo prenotazioni che aggiornano il riepilogo. */
+   Le regole accettano solo prenotazioni che aggiornano anche il riepilogo. Se un giorno servisse ancora leggere gli orari occupati
+   uno per uno (raccolta "busy", scritta solo dalle app vecchie), si mette soloRiepilogo = false nel documento del salone. */
 let unsubBusy = [], busyChiave = '', busyErr = false, busyTimer = null, busyLento = null, busyTent = 0;
 const giorniTra = (da, a) => { const l = []; for (let d = new Date(da + 'T12:00'); iso(d) <= a; d.setDate(d.getDate() + 1)) l.push(iso(d)); return l; };
 function seguiBusy(da, a, forza) {
   if (giorno && giorno < da) da = giorno; if (giorno && giorno > a) a = giorno;
-  const solo = C.soloRiepilogo === true, k = da + '|' + a + '|' + (solo ? 'r' : 'rb'); if (k === busyChiave && !forza) return; busyChiave = k;
+  const solo = C.soloRiepilogo !== false, k = da + '|' + a + '|' + (solo ? 'r' : 'rb'); if (k === busyChiave && !forza) return; busyChiave = k;
   unsubBusy.forEach(f => f()); unsubBusy = []; clearTimeout(busyTimer); clearTimeout(busyLento); busyOk = false; busyErr = false; BUSY = [];
   const aggiorna = () => { if (PAG === 'p3') renderSlots(); };
   busyLento = setTimeout(() => { if (!busyOk && busyChiave === k) { busyErr = true; aggiorna(); } }, 10000);
