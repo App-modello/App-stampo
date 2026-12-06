@@ -12,13 +12,17 @@ export function leggi(v) {
   if ('integerValue' in v) return Number(v.integerValue);
   if ('doubleValue' in v) return v.doubleValue;
   if ('booleanValue' in v) return v.booleanValue;
+  if ('timestampValue' in v) return v.timestampValue;   /* ora del server, come testo (es. 2026-12-06T16:20:01.123456Z) */
   if ('mapValue' in v) return campi(v.mapValue.fields);
   if ('arrayValue' in v) return (v.arrayValue.values || []).map(leggi);
   return null;
 }
 export function campi(f) { const o = {}; for (const k in f || {}) o[k] = leggi(f[k]); return o; }
-const val = v => typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { integerValue: String(v) };
+const val = v => v && v.timestampValue ? v : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { integerValue: String(v) };
 const filtro = ([campo, op, v]) => ({ fieldFilter: { field: { fieldPath: campo }, op, value: val(v) } });
+const tutti = filtri => filtri.length === 1 ? filtro(filtri[0]) : { compositeFilter: { op: 'AND', filters: filtri.map(filtro) } };
+/* ora del server (testo RFC 3339) → microsecondi, per confrontarle */
+export const micro = s => { const m = /^(.{19})(?:\.(\d+))?Z$/.exec(s || ''); return m ? Date.parse(m[1] + 'Z') * 1000 + Number(((m[2] || '') + '000000').slice(0, 6)) : 0; };
 
 export class Google {
   constructor(env, conf, ora, limite) {
@@ -71,11 +75,13 @@ export class Google {
     const l = await this.firestore(this.radice + ':batchGet', { documents: ids.map(i => `${this.radice}/${raccolta}/${i}`), mask: { fieldPaths: soloCampi } });
     return (l || []).filter(x => x.found).map(x => ({ id: x.found.name.split('/').pop(), grezzo: x.found.fields || {}, ...campi(x.found.fields) }));
   }
-  /* ricerca: filtri [campo, operazione, valore]; dopo = continua dopo questo documento */
+  /* ricerca: filtri [campo, operazione, valore]; dopo = continua dopo questo documento; ordina = in ordine di quel campo;
+     oppure = più gruppi di filtri, basta che ne valga uno (una sola ricerca invece di una per gruppo) */
   async cerca(sopra, raccolta, filtri, soloCampi, opz = {}) {
     const q = { from: [{ collectionId: raccolta }], select: { fields: soloCampi.map(f => ({ fieldPath: f })) },
-      where: filtri.length === 1 ? filtro(filtri[0]) : { compositeFilter: { op: 'AND', filters: filtri.map(filtro) } } };
+      where: opz.oppure ? { compositeFilter: { op: 'OR', filters: opz.oppure.map(tutti) } } : tutti(filtri) };
     if (opz.limite) q.limit = opz.limite;
+    if (opz.ordina) q.orderBy = [{ field: { fieldPath: opz.ordina }, direction: 'ASCENDING' }];
     if (opz.perNome) { q.orderBy = [{ field: { fieldPath: '__name__' } }]; if (opz.dopo) q.startAt = { before: false, values: [{ referenceValue: `${this.radice}/${sopra}/${raccolta}/${opz.dopo}` }] }; }
     const l = await this.firestore(`${this.radice}/${sopra}:runQuery`, { structuredQuery: q });
     const out = (l || []).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), grezzo: x.document.fields || {}, ...campi(x.document.fields) }));

@@ -1,9 +1,19 @@
 /* Un giro (ogni minuto, o subito quando il gestionale suona il campanello) per un salone. Ogni giro fa poco lavoro, per stare nei limiti gratuiti di Cloudflare:
    impostazioni → promemoria → una ricerca di novità → preparazione messaggi → invio di un gruppo di telefoni. */
-import { Google, TroppeChiamate } from './google.js';
+import { Google, TroppeChiamate, micro } from './google.js';
 import * as L from './logica.js';
 
+/* Letture di Firebase: ogni ricerca costa almeno 1 lettura anche se non trova niente, quindi poche ricerche e niente riletture.
+   Spostamenti, comunicazioni e punti si cercano con l'ora del server (modS, creatoS, aggS, scritte dal gestionale con serverTimestamp):
+   si legge solo quello dopo l'ultimo visto. Per PASSAGGIO dopo l'aggiornamento si guarda anche l'ora del dispositivo
+   (modSalone, creato, agg, 15 minuti indietro), per i gestionali aperti che non hanno ancora preso la versione nuova. */
 const MIN = 60000, GIORNO = 864e5;
+const CAMBI_OGNI = 5 * MIN;      /* spostamenti e annullamenti senza campanello (con il campanello: subito) */
+const NOVITA_OGNI = 10 * MIN;    /* comunicazioni e punti senza campanello (con il campanello: subito) */
+const PASSAGGIO = 3 * GIORNO;
+const CAMPI_PREN = ['uid', 'data', 'ini', 'stato', 'creata', 'nome', 'servizi', 'staffNome'];
+const iso = ms => new Date(ms).toISOString();
+const unisci = (a, b, chiave) => { const m = new Map(); for (const x of [...a, ...b]) m.set(chiave(x), x); return [...m.values()]; };
 const CHIAMATE = 36;          /* chiamate verso Google per giro (il limite gratuito è 50 in tutto) */
 const TELEFONI = 28;          /* telefoni per giro */
 const PAGINA = 150;           /* clienti preparati per giro in una comunicazione */
@@ -39,6 +49,7 @@ export class Giro {
     if (!b[1].meta.changes) return 'occupato';
     for (const r of b[2].results) if (r.k !== 'blocco') this.st[r.k] = r.v;
     this.prima = { ...this.st };
+    if (!this.num('nuovoDal')) this.st.nuovoDal = String(this.ora);   /* primo giro di questa versione: parte il PASSAGGIO */
     /* campanello suonato dal gestionale: si cercano subito le novità, senza aspettare i soliti 2-5 minuti */
     this.suono = this.num('suonato') > this.num('suonoVisto');
     if (this.suono) this.st.suonoVisto = this.st.suonato;
@@ -87,6 +98,7 @@ export class Giro {
     if (this.n.attive && !this.num('attivaDal')) {
       /* acceso adesso: si parte da adesso, niente messaggi vecchi */
       for (const k of ['attivaDal', 'promDa', 'avvisiDa', 'puntiDa']) this.st[k] = String(this.ora);
+      for (const k of ['cambiS', 'avvisiS', 'puntiS']) this.st[k] = iso(this.ora);
       /* un telefono può registrarsi tra il clic sull'interruttore e questo momento: vale anche quello */
       this.st.telefoniDal = String(this.num('impPrima') - MARGINE);
       this.log('acceso');
@@ -123,12 +135,13 @@ export class Giro {
   async promemoria() {
     if (this.ora - this.num('promDa') < 2 * MIN) return;
     const da = Math.max(this.num('promDa'), this.ora - GIORNO), a = Math.min(this.ora, da + 10 * MIN);
+    const per = this.n.promemoria.map(r => ({ r, g: L.minutiDovuti(r.prima, da, a) }));
     const trovati = [];
-    for (const r of this.n.promemoria) {
-      const giorni = L.minutiDovuti(r.prima, da, a);
-      for (const k in giorni) for (const p of await this.appuntamenti(k, giorni[k])) {
-        if (p.stato !== 'ok' || !p.uid || p.uid === 'manuale') continue;
-        const inizio = L.istante(p.data, p.ini);
+    for (const p of await this.appuntamentiDi(per.map(x => x.g))) {
+      if (p.stato !== 'ok' || !p.uid || p.uid === 'manuale') continue;
+      const inizio = L.istante(p.data, p.ini);
+      for (const { r, g } of per) {
+        if (!(g[p.data] || []).includes(p.ini)) continue;
         if (inizio <= this.ora || p.creata > inizio - r.prima * MIN) continue;
         trovati.push({ p, r, inizio });
       }
@@ -149,14 +162,19 @@ export class Giro {
   /* ---------- appuntamenti fissati, annullati o spostati dal salone (campi modSalone e cambio, scritti dal gestionale) ----------
      Avviso subito al cliente, anche nel silenzio come i promemoria; solo per appuntamenti non ancora passati. */
   async cambi() {
-    if (!this.suono && this.ora - this.num('cambiOra') < 2 * MIN) return;
+    if (!this.suono && this.ora - this.num('cambiOra') < CAMBI_OGNI) return;
     this.st.cambiOra = String(this.ora);
-    if (!this.num('cambiDa')) this.st.cambiDa = String(this.num('attivaDal') || this.ora);
-    const da = Math.max(this.num('attivaDal'), this.num('cambiDa') - MARGINE);
-    const l = await this.g.cerca(this.sal, 'prenotazioni', [['modSalone', 'GREATER_THAN', da]], ['uid', 'data', 'ini', 'stato', 'nome', 'servizi', 'staffNome', 'modSalone', 'cambio'], { limite: 100 });
+    const campi = ['uid', 'data', 'ini', 'stato', 'nome', 'servizi', 'staffNome', 'modSalone', 'cambio'];
+    const chiave = p => 'cam|' + p.id + '|' + (p.modSalone || p.modS);
+    let l = await this.nuovi('prenotazioni', 'modS', 'cambiS', campi, 100);
+    if (this.vecchio()) {
+      if (!this.num('cambiDa')) this.st.cambiDa = String(this.num('attivaDal') || this.ora);
+      const da = Math.max(this.num('attivaDal'), this.num('cambiDa') - MARGINE);
+      const v = await this.g.cerca(this.sal, 'prenotazioni', [['modSalone', 'GREATER_THAN', da]], campi, { limite: 100 });
+      if (v.length) this.st.cambiDa = String(Math.min(this.ora, Math.max(this.num('cambiDa'), ...v.map(p => p.modSalone || 0))));
+      l = unisci(l, v, chiave);
+    }
     if (!l.length) return;
-    this.st.cambiDa = String(Math.min(this.ora, Math.max(this.num('cambiDa'), ...l.map(p => p.modSalone || 0))));
-    const chiave = p => 'cam|' + p.id + '|' + p.modSalone;
     const buoni = this.n.cambi.attivo ? l.filter(p => p.uid && p.uid !== 'manuale' && p.data && p.ini >= 0 && L.istante(p.data, p.ini) > this.ora) : [];
     const righe = [];
     if (buoni.length) {
@@ -171,19 +189,45 @@ export class Giro {
     await this.env.DB.batch([this.inCoda(righe, true), this.segnaFatti(l.map(chiave))]);
   }
   async appuntamenti(k, minuti) {
-    const campi = ['uid', 'data', 'ini', 'stato', 'creata', 'nome', 'servizi', 'staffNome'];
+    const campi = CAMPI_PREN;
     try { return await this.g.cerca(this.sal, 'prenotazioni', [['data', 'EQUAL', k], ['ini', 'IN', minuti]], campi); }
     catch (e) {
       if (e.stato !== 400 || !/index/i.test(e.testo || '')) throw e;
       return (await this.g.cerca(this.sal, 'prenotazioni', [['data', 'EQUAL', k]], campi)).filter(p => minuti.includes(p.ini));
     }
   }
+  /* appuntamenti di tutti i promemoria (24 ore prima, 1 ora prima…) con una sola ricerca invece di una per promemoria */
+  async appuntamentiDi(elenco) {
+    const per = {};
+    for (const g of elenco) for (const k in g) { per[k] = per[k] || new Set(); for (const m of g[k]) per[k].add(m); }
+    const gruppi = Object.entries(per).map(([k, s]) => [k, [...s]]);
+    if (gruppi.length > 1 && gruppi.reduce((n, [, m]) => n + m.length, 0) <= 30) {
+      try { return await this.g.cerca(this.sal, 'prenotazioni', [], CAMPI_PREN, { oppure: gruppi.map(([k, m]) => [['data', 'EQUAL', k], ['ini', 'IN', m]]) }); }
+      catch (e) { if (e.stato !== 400) throw e; this.log('errore', { passo: 'promemoria insieme', motivo: e.message, testo: e.testo }); }
+    }
+    const out = [];
+    for (const [k, m] of gruppi) for (let i = 0; i < m.length; i += 30) out.push(...await this.appuntamenti(k, m.slice(i, i + 30)));
+    return out;
+  }
+  vecchio() { return this.ora - this.num('nuovoDal') < PASSAGGIO; }
+  /* novità con l'ora del server: solo quelle dopo l'ultima vista (k = dove si è arrivati), in ordine */
+  async nuovi(raccolta, campo, k, soloCampi, limite) {
+    if (!this.st[k]) this.st[k] = iso(Math.max(this.num('attivaDal'), this.ora - MARGINE));
+    else if (micro(this.st[k]) < this.num('attivaDal') * 1000) this.st[k] = iso(this.num('attivaDal'));
+    const l = await this.g.cerca(this.sal, raccolta, [[campo, 'GREATER_THAN', { timestampValue: this.st[k] }]], [...soloCampi, campo], { limite, ordina: campo });
+    if (l.length) {
+      const t = l.map(x => x[campo]), ult = t[t.length - 1];
+      /* pagina piena: chi ha la stessa ora dell'ultimo può essere rimasto fuori, si riparte da appena prima (i doppioni si scartano) */
+      this.st[k] = (l.length >= limite && t.filter(x => micro(x) < micro(ult)).pop()) || ult;
+    }
+    return l;
+  }
 
   /* ---------- novità: una sola ricerca per giro, quella che aspetta da più tempo ---------- */
   async novita() {
     const r = L.roma(this.ora), l = [];
-    if (this.ora - this.num('avvisiOra') >= 5 * MIN) l.push(['avvisiOra', () => this.avvisi()]);
-    if (this.ora - this.num('puntiOra') >= 5 * MIN) l.push(['puntiOra', () => this.punti()]);
+    if (this.ora - this.num('avvisiOra') >= NOVITA_OGNI) l.push(['avvisiOra', () => this.avvisi()]);
+    if (this.ora - this.num('puntiOra') >= NOVITA_OGNI) l.push(['puntiOra', () => this.punti()]);
     if (this.n.inattivi.attivo && String(this.n.inattivi.testo).trim() && r.m >= 600 && this.st.inattiviFino !== r.k && this.ora - this.num('assentiOra') >= MIN) l.push(['assentiOra', () => this.assenti(r)]);
     if (this.st.pulito !== r.k) l.push(['pulizia', () => this.pulizia(r.k)]);
     if (!l.length) return;
@@ -191,19 +235,28 @@ export class Giro {
     const [k, f] = l[0]; this.st[k] = String(this.ora); await f();
   }
   async avvisi() {
-    const da = Math.max(this.num('attivaDal'), this.num('avvisiDa') - MARGINE);
-    const l = await this.g.cerca(this.sal, 'avvisi', [['creato', 'GREATER_THAN', da]], ['creato']);
+    let l = await this.nuovi('avvisi', 'creatoS', 'avvisiS', ['creato'], 100);
+    if (this.vecchio()) {
+      const da = Math.max(this.num('attivaDal'), this.num('avvisiDa') - MARGINE);
+      const v = await this.g.cerca(this.sal, 'avvisi', [['creato', 'GREATER_THAN', da]], ['creato']);
+      if (v.length) this.st.avvisiDa = String(Math.min(this.ora, Math.max(this.num('avvisiDa'), ...v.map(a => a.creato))));
+      l = unisci(l, v, a => a.id);
+    }
     if (!l.length) return;
     await this.env.DB.batch(this.n.comunicazioni ? this.nuoviLavori(l.map(a => ({ chiave: 'avv|' + a.id, tipo: 'avviso', dati: JSON.stringify({ id: a.id }) }))) : [this.segnaFatti(l.map(a => 'avv|' + a.id))]);
-    this.st.avvisiDa = String(Math.min(this.ora, Math.max(this.num('avvisiDa'), ...l.map(a => a.creato))));
   }
   async punti() {
-    const da = Math.max(this.num('attivaDal'), this.num('puntiDa') - MARGINE);
-    const l = await this.g.cerca(this.sal, 'punti', [['agg', 'GREATER_THAN', da]], ['agg', 'punti', 'uid', 'annullato'], { limite: 200 });
+    const campi = ['agg', 'punti', 'uid', 'annullato'];
+    let l = await this.nuovi('punti', 'aggS', 'puntiS', campi, 500);
+    if (this.vecchio()) {
+      const da = Math.max(this.num('attivaDal'), this.num('puntiDa') - MARGINE);
+      const v = await this.g.cerca(this.sal, 'punti', [['agg', 'GREATER_THAN', da]], campi, { limite: 200 });
+      if (v.length) this.st.puntiDa = String(Math.min(this.ora, Math.max(this.num('puntiDa'), ...v.map(m => m.agg || 0))));
+      l = unisci(l, v, m => m.id);
+    }
     if (!l.length) return;
     const buoni = l.filter(m => !m.annullato && m.punti > 0 && m.uid), si = this.n.punti.attivo && String(this.n.punti.testo).trim();
     if (buoni.length) await this.env.DB.batch(si ? this.nuoviLavori(buoni.map(m => ({ chiave: 'pun|' + m.id, tipo: 'punti', dati: JSON.stringify({ id: m.id, uid: m.uid }) }))) : [this.segnaFatti(buoni.map(m => 'pun|' + m.id))]);
-    this.st.puntiDa = String(Math.min(this.ora, Math.max(this.num('puntiDa'), ...l.map(m => m.agg || 0))));
   }
   /* clienti assenti: chi era venuto esattamente N giorni fa. Se poi è tornato si controlla al momento di scrivergli. */
   async assenti(r) {
