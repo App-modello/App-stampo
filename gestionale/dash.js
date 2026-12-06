@@ -1,6 +1,6 @@
 /* Gestionale del titolare (stampo). Impostazioni dell'app in ../config.js */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, sendPasswordResetEmail, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
 import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, query, where, getDocs, limit, orderBy, doc, getDoc, getDocFromServer, setDoc, deleteDoc, collection, onSnapshot, writeBatch, deleteField, increment, Timestamp, runTransaction, documentId, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 /* installabile come app: il service worker (sw.js) fa aprire il gestionale nella sua finestra e più in fretta */
@@ -131,6 +131,15 @@ const entra = async u => {
   pulisciAvvisiVecchie();
 };
 onAuthStateChanged(auth, entra);
+/* password dimenticata: Firebase manda all'email un link per sceglierne una nuova (non dice se l'email esiste) */
+$('lRes').onclick = async () => {
+  const m = $('lMail').value.trim();
+  if (!/^\S+@\S+\.\S+$/.test(m)) { $('lErr').textContent = 'Scrivi la tua email qui sopra, poi tocca “Password dimenticata?”.'; return; }
+  $('lRes').disabled = true; setTimeout(() => { $('lRes').disabled = false; }, 30000);
+  auth.languageCode = 'it';
+  try { await sendPasswordResetEmail(auth, m); $('lErr').textContent = 'Se l’email è registrata, ti abbiamo inviato un link per scegliere una nuova password. Controlla anche nella posta indesiderata.'; }
+  catch (e) { $('lErr').textContent = e.code === 'auth/too-many-requests' ? 'Troppi tentativi, riprova più tardi.' : e.code === 'auth/network-request-failed' ? 'Controlla la connessione e riprova.' : 'Se l’email è registrata, ti abbiamo inviato un link per scegliere una nuova password. Controlla anche nella posta indesiderata.'; }
+};
 $('lIn').onclick = async () => { $('lErr').textContent = ''; try { await signInWithEmailAndPassword(auth, $('lMail').value.trim(), $('lPass').value); } catch (e) { $('lErr').textContent = e.code === 'auth/too-many-requests' ? 'Troppi tentativi, riprova più tardi.' : 'Email o password non corretti.'; } };
 $('lPass').onkeydown = e => { if (e.key === 'Enter') $('lIn').click(); };
 $('esci').onclick = () => signOut(auth);
