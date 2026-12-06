@@ -55,6 +55,9 @@ const numWa = t => { const d = String(t).replace(/\D/g, ''); return String(t).tr
 
 /* ---------- stato ---------- */
 let C = cp(window.APP_SEED), D = null, sporco = false, P = [], CL = [], BK = [], AV = [], RB = [], GA = [], FM = [], PK = [], PL = [], PS = [], vista = 'agenda', giorno = iso(new Date()), filtroCl = '', soloRitardatari = false;
+/* storico: al primo accesso solo gli ultimi 3 mesi (vedi caricaStorico) */
+const GIORNI_PRIMO = 90, STORICO_TUTTO = ['clienti', 'ritardatari', 'statistiche'];
+let storicoDa = '', estendendo = null;
 
 /* Campanello: subito dopo punti, spostamenti, annullamenti e comunicazioni avvisa il servizio delle notifiche (Cloudflare),
    così il cliente riceve la notifica in pochi secondi. Manda solo il pass di accesso, nessun dato.
@@ -71,7 +74,7 @@ const unsub = [];
 let rientro = null;
 const entra = async u => {
   clearTimeout(rientro);
-  unsub.splice(0).forEach(f => f()); galOn = false; PL = []; PS = [];
+  unsub.splice(0).forEach(f => f()); galOn = false; PL = []; PS = []; storicoDa = '';
   $('attesa').hidden = true;
   let ok = false;
   if (u) {
@@ -104,7 +107,7 @@ const entra = async u => {
      Lo storico più vecchio è salvato su questo dispositivo e si scarica solo la parte nuova; le modifiche arrivate da altri dispositivi aggiornano anche quello. */
   taglioAttivo = taglioP(); ridisegnaFn = ridisegna;
   agendaSync(pronta => { if (pronta) controllaNovita(PL); unisciP(); ridisegna(); collega(); });
-  storicoPronto = caricaStorico().then(() => { unisciP(); ridisegna(); });
+  storicoPronto = caricaStorico().then(() => { unisciP(); ridisegna(); storicoPacchetti(); if (STORICO_TUTTO.includes(vista)) estendiStorico(''); });
   /* clienti, rubrica e punti: salvati su questo dispositivo, da Firebase arrivano solo quelli cambiati */
   cacheSync(colC, 'clienti', d => Object.assign({ uid: d.id }, d.data()), l => { CL = l; ridisegna(); collega(); });
   /* fasce bloccate e assenze (le sole che servono qui: gli appuntamenti sono già nell'agenda), dagli ultimi 7 giorni in avanti; nei giorni più vecchi l'agenda non le mostra */
@@ -115,7 +118,7 @@ const entra = async u => {
   cacheSync(colR, 'rubrica', d => Object.assign({ id: d.id }, d.data()), l => { RB = l; ridisegna(); });
   cacheSync(colF, 'punti', d => Object.assign({ id: d.id }, d.data()), l => { FM = l.filter(m => !m.annullato); ridisegna(); });
   /* pacchetti dei clienti: salvati su questo dispositivo, da Firebase arrivano solo le richieste nuove e i cambiamenti */
-  pacchettiSync((l, pronto) => { PK = l; if (pronto) { controllaPacchetti(l); manutenzionePac(); collegaPacchetti(); } ridisegna(); });
+  pacchettiSync((l, pronto) => { PK = l; storicoPacchetti(); if (pronto) { controllaPacchetti(l); manutenzionePac(); collegaPacchetti(); } ridisegna(); });
   /* comunicazioni: in tempo reale solo le ultime 20; quelle senza data di creazione si cercano una volta sola per dispositivo */
   unsub.push(onSnapshot(query(colA, orderBy('creato', 'desc'), limit(MAX_AVVISI)), s => { AVr = s.docs.map(d => Object.assign({ id: d.id }, d.data())); unisciAV(); pulisciAvvisi(); if (vista === 'comunicazioni') render(); }, () => {}));
   avvisiSenzaData().then(() => { unisciAV(); if (vista === 'comunicazioni') render(); });
@@ -196,6 +199,7 @@ function render() {
   $('azioni').innerHTML = '';
   ({ pacchetti: vPacchetti, abbonamento: vAbbonamento, novita: vNovita, notifiche: vNotifiche, fidelity: vFidelity, galleria: vGalleria, agenda: vAgenda, clienti: vClienti, ritardatari: vRitardatari, statistiche: vStatistiche, comunicazioni: vComunicazioni, servizi: vServizi, orari: vOrari, chiusure: vChiusure, staff: vStaff, negozio: vNegozio, regole: vRegole })[vista]();
   if (IMPOSTAZIONI.includes(vista) || (vista === 'fidelity' && ['impostazioni', 'regolamento'].includes(fTab)) || (vista === 'pacchetti' && kTab !== 'clienti')) $('vista').insertAdjacentHTML('beforeend', `<div class="salva"><span id="stato">${sporco ? 'Modifiche non salvate' : ''}</span><button class="bt" id="annulla">Annulla modifiche</button><button class="bt pri" id="salva">Salva</button></div>`);
+  if (storicoDa && STORICO_TUTTO.includes(vista)) { $('vista').insertAdjacentHTML('afterbegin', '<p class="hint" id="stVecchio">Sto scaricando gli appuntamenti più vecchi di 3 mesi (una volta sola su questo dispositivo): visite, clienti da richiamare e statistiche si completano tra poco.</p>'); estendiStorico(''); }
   window.riempiIcone($('vista'));
   if ($('salva')) { $('salva').onclick = salva; $('annulla').onclick = () => { D = cp(C); sporco = false; render(); }; }
 }
@@ -1638,14 +1642,45 @@ async function pulisciAvvisiVecchie() {
 }
 /* storico delle prenotazioni più vecchie di 7 giorni: salvato sul dispositivo, si scarica solo il tratto nuovo
    (un dispositivo che aveva lo storico fino a 90 giorni fa scarica una volta sola il tratto uscito dal tempo reale) */
+/* Primo accesso su un dispositivo: solo gli ultimi 3 mesi di storico (circa la metà delle letture). Il resto si scarica una volta sola
+   quando serve: Clienti, Da richiamare e Statistiche (visite "da sempre"), o un pacchetto attivo chiesto prima di 3 mesi fa.
+   storicoDa = data da cui parte lo storico salvato ('' = completo; i dispositivi che avevano già tutto restano completi). */
 async function caricaStorico(forza) {
   const k = chiaveC('storicoP'), t = taglioAttivo || taglioP(); let c = forza ? null : await idb.get(k);
   try {
-    if (!c) { const s = await getDocs(query(colP, where('data', '<', t))); c = { fino: t, docs: s.docs.map(d => d.data()) }; }
-    else if (c.fino < t) { const s = await getDocs(query(colP, where('data', '>=', c.fino), where('data', '<', t))); const ids = new Set(s.docs.map(d => d.id)); c = { fino: t, docs: c.docs.filter(b => !ids.has(b.id)).concat(s.docs.map(d => d.data())) }; }
-    idb.set(k, c);
+    if (!c) { const da = giorniFa(GIORNI_PRIMO), s = await getDocs(query(colP, where('data', '>=', da), where('data', '<', t))); c = { fino: t, da, docs: s.docs.map(d => d.data()) }; }
+    else if (c.fino < t) { const s = await getDocs(query(colP, where('data', '>=', c.fino), where('data', '<', t))); const ids = new Set(s.docs.map(d => d.id)); c = Object.assign(c, { fino: t, docs: c.docs.filter(b => !ids.has(b.id)).concat(s.docs.map(d => d.data())) }); }
+    await idb.set(k, c);
   } catch (e) { if (!c) return; }
-  PS = c.docs;
+  PS = c.docs; storicoDa = c.da || '';
+}
+/* scarica la parte di storico che manca, da "da" in poi ('' = tutta), e la salva sul dispositivo */
+function estendiStorico(da) {
+  if (!storicoDa || (da && da >= storicoDa)) return Promise.resolve();
+  if (estendendo) return estendendo.then(() => estendiStorico(da));
+  estendendo = (async () => {
+    await storicoPronto;
+    const k = chiaveC('storicoP'), c = await idb.get(k);
+    if (!c || !c.da) { storicoDa = ''; return; }
+    if (da && da >= c.da) return;
+    const filtri = da ? [where('data', '>=', da), where('data', '<', c.da)] : [where('data', '<', c.da)];
+    try {
+      const s = await getDocs(query(colP, ...filtri)), nuovi = s.docs.map(d => d.data()), ids = new Set(nuovi.map(b => b.id));
+      c.docs = c.docs.filter(b => !ids.has(b.id)).concat(nuovi); if (da) c.da = da; else delete c.da;
+      await idb.set(k, c);
+      PS = c.docs; storicoDa = c.da || ''; unisciP(); ridisegnaFn();
+    } catch (e) { /* senza connessione: si riprova alla prossima apertura della schermata */ }
+  })().finally(() => { estendendo = null; });
+  return estendendo;
+}
+/* i pacchetti attivi o chiesti tengono da parte servizi con appuntamenti che possono essere più vecchi di 3 mesi:
+   lo storico si scarica da una settimana prima della richiesta del pacchetto più vecchio */
+function storicoPacchetti() {
+  if (!storicoDa) return;
+  const inizi = PK.filter(pk => (pk.stato === 'attivo' || pk.stato === 'richiesto') && !PAC.finito(pk)).map(pk => Math.min(PAC.ms(pk.richiesto) || Infinity, PAC.ms(pk.pagatoIl) || Infinity));
+  if (!inizi.length) return;
+  const m = Math.min(...inizi);
+  estendiStorico(isFinite(m) ? iso(new Date(m - 7 * 864e5)) : '');
 }
 /* modifica fatta da questo dispositivo a una prenotazione fuori dal tempo reale: si aggiorna anche la copia salvata,
    così resta giusta anche quando si riapre il gestionale (i punti Fidelity hanno codici fissi: niente doppioni) */
