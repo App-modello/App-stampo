@@ -68,6 +68,45 @@ window.fasceVersoDb = c => {
   return o;
 };
 
+/* Riepilogo per giorno degli orari occupati (stesso file per app e gestionale).
+   giorni/<data> = { o: { <id>: { i: inizio, f: fine, s: operatore } } }: un solo documento per giorno, senza dati personali.
+   L'app legge solo quello (1 lettura) invece di un documento per appuntamento.
+   calendario/pieni = { g: { <data>: { s: [operatori senza più orari liberi], c: firma } } }: il calendario dell'app mostra "completo"
+   i giorni in cui nessun operatore adatto ha più un orario libero, così il cliente non li apre.
+   La firma cambia se cambiano orari, passo, operatori o durate: un "completo" calcolato con impostazioni vecchie non vale più. */
+window.RIEP = (() => {
+  const voce = b => ({ i: b.ini, f: b.fine, s: b.staff });
+  const daVoci = (data, o) => Object.keys(o || {}).map(id => ({ id, data, ini: o[id].i, fine: o[id].f, staff: o[id].s }));
+  const fasce = (C, k) => {
+    if ((C.chiusure || []).find(c => k >= c.da && k <= c.a)) return [];
+    const e = (C.eccezioni || []).find(x => x.data === k); if (e) return e.fasce || [];
+    return (C.orari || {})[new Date(k + 'T12:00').getDay()] || [];
+  };
+  const passo = C => +(C.regole && C.regole.passo) || 30;
+  /* il servizio più corto che l'operatore fa (tra quelli che i clienti vedono) */
+  const piuCorto = (C, st) => {
+    const d = (C.servizi || []).filter(s => s.visibile !== false && (!(st.servizi && st.servizi.length) || st.servizi.includes(s.id))).map(s => +s.durata || 0).filter(x => x > 0);
+    return d.length ? Math.min(...d) : 0;
+  };
+  const hash = s => { let h = 5381; for (let i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); };
+  const firma = (C, k) => hash(JSON.stringify([fasce(C, k), passo(C), (C.staff || []).map(st => [st.id, piuCorto(C, st)])]));
+  /* operatori che in quel giorno non hanno più nessun orario di partenza libero, nemmeno per il loro servizio più corto */
+  const pieni = (C, k, o) => {
+    const f = fasce(C, k), p = passo(C), occ = Object.values(o || {});
+    if (!f.length) return [];
+    return (C.staff || []).filter(st => {
+      const d = piuCorto(C, st); if (!d) return false;
+      const mie = occ.filter(v => v.s === st.id);
+      return !f.some(([a, b]) => { for (let m = a; m + d <= b; m += p) if (!mie.some(v => m < v.f && v.i < m + d)) return true; return false; });
+    }).map(st => st.id);
+  };
+  /* valore da scrivere in calendario/pieni per quel giorno (null = nessun operatore pieno, la voce si toglie) */
+  const valorePieni = (C, k, o) => { const s = pieni(C, k, o); return s.length ? { s, c: firma(C, k) } : null; };
+  /* giorno completo per tutti gli operatori indicati (la voce vale solo se calcolata con le impostazioni di oggi) */
+  const completo = (C, k, P, ids) => { const v = P && P[k]; return !!(v && v.c === firma(C, k) && Array.isArray(v.s) && ids.length && ids.every(id => v.s.includes(id))); };
+  return { voce, daVoci, fasce, firma, pieni, valorePieni, completo };
+})();
+
 /* Testi legali standard. I segnaposto tra {{ }} si riempiono da soli con i dati del negozio e le regole di prenotazione. */
 window.APP_SEED.privacy = `## Informativa sul trattamento dei dati personali
 Ai sensi degli articoli 13 e 14 del Regolamento (UE) 2016/679 ("GDPR") e del D.Lgs. 196/2003, come modificato dal D.Lgs. 101/2018, ti spieghiamo come trattiamo i tuoi dati quando usi l'app e il sito di prenotazione di {{nome}}.

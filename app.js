@@ -1,7 +1,7 @@
 /* App clienti per la prenotazione (stampo). Impostazioni dell'app in config.js */
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, sendEmailVerification, sendPasswordResetEmail, signInWithPopup, signInWithCredential, GoogleAuthProvider, OAuthProvider, signOut, deleteUser } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, query, where, getDocs, writeBatch, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, getDoc, setDoc, deleteDoc, collection, onSnapshot, query, where, getDocs, writeBatch, serverTimestamp, runTransaction, deleteField } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 /* i file di Firebase sono arrivati: l'app parte (vedi avvioKo in index.html) */
 window.appAvviata = true;
@@ -16,6 +16,8 @@ const auth = getAuth(fbApp);
 /* i dati letti restano salvati sul telefono: riaprendo l'app Firebase rimanda solo quello che è cambiato */
 let db; try { db = initializeFirestore(fbApp, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }); } catch (e) { db = getFirestore(fbApp); }
 const colP = collection(db, 'saloni', SALONE, 'prenotazioni'), colB = collection(db, 'saloni', SALONE, 'busy'), colA = collection(db, 'saloni', SALONE, 'avvisi'), colG = collection(db, 'saloni', SALONE, 'galleria'), colF = collection(db, 'saloni', SALONE, 'punti'), colK = collection(db, 'saloni', SALONE, 'pacchetti'), colKC = collection(db, 'saloni', SALONE, 'pacchettiConti');
+/* riepilogo per giorno degli orari occupati e giorni completi (vedi window.RIEP in seed.js) */
+const colGi = collection(db, 'saloni', SALONE, 'giorni'), refPieni = doc(db, 'saloni', SALONE, 'calendario', 'pieni');
 
 /* ---------- utilità ---------- */
 const $ = id => document.getElementById(id);
@@ -54,24 +56,45 @@ onSnapshot(doc(db, 'saloni', SALONE), s => { if (s.exists()) { C = Object.assign
 /* Se gli orari occupati non arrivano dal server (errore o connessione lenta) NON si mostrano orari liberi:
    compare "Connessione lenta" con "Riprova" e l'app riprova da sola (subito al ritorno di internet).
    Gli orari salvati sul telefono non bastano: potrebbero essere vecchi e far vedere libero un orario già preso. */
-let unsubBusy = null, busyChiave = '', busyErr = false, busyTimer = null, busyLento = null, busyTent = 0;
+/* Gli orari occupati si leggono dal riepilogo del giorno (giorni/<data>): un solo documento, quindi 1 lettura anche a giorno pieno.
+   Finché esistono app vecchie, che scrivono gli orari occupati solo uno per uno (raccolta "busy"), si leggono anche quelli.
+   Quando tutte le app sono aggiornate il salone mette soloRiepilogo = true (documento del salone, nella console di Firebase)
+   e si legge solo il riepilogo; da quel momento le regole accettano solo prenotazioni che aggiornano il riepilogo. */
+let unsubBusy = [], busyChiave = '', busyErr = false, busyTimer = null, busyLento = null, busyTent = 0;
+const giorniTra = (da, a) => { const l = []; for (let d = new Date(da + 'T12:00'); iso(d) <= a; d.setDate(d.getDate() + 1)) l.push(iso(d)); return l; };
 function seguiBusy(da, a, forza) {
   if (giorno && giorno < da) da = giorno; if (giorno && giorno > a) a = giorno;
-  const k = da + '|' + a; if (k === busyChiave && !forza) return; busyChiave = k;
-  if (unsubBusy) unsubBusy(); unsubBusy = null; clearTimeout(busyTimer); clearTimeout(busyLento); busyOk = false; busyErr = false; BUSY = [];
+  const solo = C.soloRiepilogo === true, k = da + '|' + a + '|' + (solo ? 'r' : 'rb'); if (k === busyChiave && !forza) return; busyChiave = k;
+  unsubBusy.forEach(f => f()); unsubBusy = []; clearTimeout(busyTimer); clearTimeout(busyLento); busyOk = false; busyErr = false; BUSY = [];
   const aggiorna = () => { if (PAG === 'p3') renderSlots(); };
   busyLento = setTimeout(() => { if (!busyOk && busyChiave === k) { busyErr = true; aggiorna(); } }, 10000);
-  const stop = onSnapshot(query(colB, where('data', '>=', da), where('data', '<=', a)), { includeMetadataChanges: true }, s => {
-    if (busyChiave !== k || s.metadata.fromCache) return;
-    clearTimeout(busyLento); BUSY = s.docs.map(d => d.data()); busyOk = true; busyErr = false; busyTent = 0; aggiorna();
-  }, () => {
+  const gg = giorniTra(da, a), rie = {}, fonte = { b: solo ? [] : null };
+  /* arrivati tutti i dati dal server: riepilogo (e orari delle app vecchie), uniti senza doppioni */
+  const arrivato = () => {
+    if (busyChiave !== k || !fonte.b || gg.some(d => !rie[d])) return;
+    const m = new Map(); fonte.b.forEach(x => m.set(x.id, x)); gg.forEach(d => rie[d].forEach(x => m.set(x.id, x)));
+    clearTimeout(busyLento); BUSY = [...m.values()]; busyOk = true; busyErr = false; busyTent = 0; aggiorna();
+  };
+  const errore = () => {
     if (busyChiave !== k) return;
-    clearTimeout(busyLento); if (unsubBusy === stop) unsubBusy = null; busyOk = false; busyErr = true; BUSY = [];
+    clearTimeout(busyLento); unsubBusy.forEach(f => f()); unsubBusy = []; busyOk = false; busyErr = true; BUSY = [];
     busyTimer = setTimeout(riprovaBusy, Math.min(30000, 3000 * 2 ** busyTent++)); aggiorna();
-  });
-  unsubBusy = stop;
+  };
+  gg.forEach(d => unsubBusy.push(onSnapshot(doc(colGi, d), { includeMetadataChanges: true }, s => {
+    if (busyChiave !== k || s.metadata.fromCache) return;
+    rie[d] = window.RIEP.daVoci(d, s.exists() ? s.data().o : {}); arrivato();
+  }, errore)));
+  if (!solo) unsubBusy.push(onSnapshot(query(colB, where('data', '>=', da), where('data', '<=', a)), { includeMetadataChanges: true }, s => {
+    if (busyChiave !== k || s.metadata.fromCache) return;
+    fonte.b = s.docs.map(d => Object.assign({ id: d.id }, d.data())); arrivato();
+  }, errore));
 }
 function riprovaBusy() { clearTimeout(busyTimer); const [da, a] = busyChiave.split('|'); if (da) seguiBusy(da, a, true); if (PAG === 'p3') renderSlots(); }
+/* giorni completi per il calendario: un solo documento per tutti i giorni (1 lettura). Se non arriva, il calendario funziona come prima. */
+let PIENI = {}, unsubPieni = null;
+function seguiPieni() { if (unsubPieni) return; unsubPieni = onSnapshot(refPieni, s => { PIENI = (s.exists() && s.data().g) || {}; if (PAG === 'p3') renderGiorni(); }, () => { unsubPieni = null; }); }
+const candidati = () => (staffSel === 'any' ? staffPer(sel) : C.staff.filter(s => s.id === staffSel)).map(s => s.id);
+const completo = k => window.RIEP.completo(C, k, PIENI, candidati());
 window.addEventListener('online', () => { if (busyErr) riprovaBusy(); });
 
 const serv = id => C.servizi.find(s => s.id === id);
@@ -306,15 +329,17 @@ function renderOperatori() {
 }
 
 /* ---------- 3. giorno e ora ---------- */
-function giornoOk(k) { const t = oggi(), max = new Date(); max.setDate(max.getDate() + C.regole.giorniMax); return k >= t && k <= iso(max) && fasce(k).length > 0; }
+function giornoOk(k) { const t = oggi(), max = new Date(); max.setDate(max.getDate() + C.regole.giorniMax); return k >= t && k <= iso(max) && fasce(k).length > 0 && !completo(k); }
 function renderGiorni() {
+  seguiPieni();
   const t = new Date(); if (!mese) mese = { y: t.getFullYear(), m: t.getMonth() };
   const max = new Date(); max.setDate(max.getDate() + C.regole.giorniMax);
   const f = new Date(mese.y, mese.m, 1), off = (f.getDay() + 6) % 7, n = new Date(mese.y, mese.m + 1, 0).getDate();
   let g = ['L', 'M', 'M', 'G', 'V', 'S', 'D'].map(x => `<span class="wd">${x}</span>`).join('') + '<span></span>'.repeat(off);
-  for (let d = 1; d <= n; d++) { const k = iso(new Date(mese.y, mese.m, d)); g += `<button data-k="${k}" ${giornoOk(k) ? '' : 'disabled'} aria-pressed="${giorno === k}">${d}</button>`; }
+  let pieni = 0;
+  for (let d = 1; d <= n; d++) { const k = iso(new Date(mese.y, mese.m, d)), ok = giornoOk(k), full = !ok && k >= oggi() && k <= iso(max) && fasce(k).length > 0 && completo(k); if (full) pieni++; g += `<button data-k="${k}" ${ok ? '' : 'disabled'}${full ? ' class="full" aria-label="' + d + ' completo"' : ''} aria-pressed="${giorno === k}">${d}</button>`; }
   const prevOff = mese.y * 12 + mese.m <= t.getFullYear() * 12 + t.getMonth(), nextOff = mese.y * 12 + mese.m >= max.getFullYear() * 12 + max.getMonth();
-  $('dCal').innerHTML = `<div class="cal"><div class="calh"><button data-n="-1" ${prevOff ? 'disabled' : ''} aria-label="Mese precedente">‹</button><b>${f.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</b><button data-n="1" ${nextOff ? 'disabled' : ''} aria-label="Mese successivo">›</button></div><div class="cg">${g}</div></div>`;
+  $('dCal').innerHTML = `<div class="cal"><div class="calh"><button data-n="-1" ${prevOff ? 'disabled' : ''} aria-label="Mese precedente">‹</button><b>${f.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</b><button data-n="1" ${nextOff ? 'disabled' : ''} aria-label="Mese successivo">›</button></div><div class="cg">${g}</div>${pieni ? '<p class="calNota">I giorni barrati sono al completo.</p>' : ''}</div>`;
   $('dCal').querySelectorAll('[data-n]').forEach(b => b.onclick = () => { const x = new Date(mese.y, mese.m + +b.dataset.n, 1); mese = { y: x.getFullYear(), m: x.getMonth() }; renderGiorni(); });
   $('dCal').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { giorno = b.dataset.k; ora = null; renderGiorni(); aggBarra(); $('dSlots').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
   renderSlots();
@@ -368,19 +393,37 @@ $('bConf').onclick = async () => {
   if (!busyOk) { b.classList.remove('load'); renderSlots(); return E('Non riesco a controllare gli orari liberi. Controlla la connessione e riprova.'); }
   const dur = durTot(), lib = liberiA(giorno, ora, dur);
   if (!lib.length || (giorno === oggi() && ora < oraMin() + C.regole.anticipoMin)) { b.classList.remove('load'); ora = null; await avvisa('Questo orario non è più disponibile: scegline un altro.'); indietro(); return; }
-  const conta = id => BUSY.filter(x => x.data === giorno && x.staff === id).length;
-  const st = lib.sort((a, z) => conta(a.id) - conta(z.id))[0];
-  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  const rec = { id, uid: utente.uid, nome: n, cogn: c, tel: t, mail: utente.email || '', note, data: giorno, ini: ora, fine: ora + dur, dur, staff: st.id, staffNome: st.nome,
-    servizi: scelti().map(s => ({ id: s.id, nome: s.nome, prezzo: s.prezzo, durata: s.durata })), prezzo: prezzoDi(daPagare()), stato: 'ok', orig: (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? 'app' : 'web', creata: Date.now() };
+  const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6), k = giorno;
   /* servizi compresi in un pacchetto: l'appuntamento resta collegato, il salone li scala con "Servizio eseguito" */
-  const cop = copertura(), pac = scelti().filter(s => cop[s.id]).map(s => ({ serv: s.id, id: cop[s.id].id })); if (pac.length) rec.pac = pac;
+  const cop = copertura(), pac = scelti().filter(s => cop[s.id]).map(s => ({ serv: s.id, id: cop[s.id].id }));
+  const base = { id, uid: utente.uid, nome: n, cogn: c, tel: t, mail: utente.email || '', note, data: k, ini: ora, fine: ora + dur, dur,
+    servizi: scelti().map(s => ({ id: s.id, nome: s.nome, prezzo: s.prezzo, durata: s.durata })), prezzo: prezzoDi(daPagare()), stato: 'ok', orig: (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) ? 'app' : 'web', creata: Date.now(), riep: 1 };
+  if (pac.length) base.pac = pac;
+  /* Prenotazione e riepilogo del giorno insieme, in una transazione: si rilegge il riepilogo dal server e,
+     se un altro cliente ha appena preso lo stesso orario, la prenotazione non parte (niente doppioni).
+     L'orario occupato si scrive anche nella vecchia raccolta "busy", che le app vecchie leggono ancora. */
+  let rec = null, preso = false;
   try {
-    const w = writeBatch(db);
-    w.set(doc(colP, id), rec); w.set(doc(colB, id), { data: giorno, ini: ora, fine: ora + dur, staff: st.id });
-    w.set(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, { nome: n, cogn: c, tel: t, mail: utente.email || '' }), { merge: true });
-    await w.commit();
-  } catch (x) { b.classList.remove('load'); return E('Prenotazione non riuscita. Controlla la connessione e riprova.'); }
+    await runTransaction(db, async tx => {
+      const g = await tx.get(doc(colGi, k)), o = (g.exists() && g.data().o) || {};
+      const m = new Map(); BUSY.filter(x => x.data === k).forEach(x => m.set(x.id, x)); window.RIEP.daVoci(k, o).forEach(x => m.set(x.id, x));
+      const occ = [...m.values()], liberi = lib.filter(st => !occ.some(x => x.staff === st.id && ora < x.fine && x.ini < ora + dur));
+      if (!liberi.length) { preso = true; throw new Error('orario preso'); }
+      const conta = sid => occ.filter(x => x.staff === sid).length, st = liberi.sort((a, z) => conta(a.id) - conta(z.id))[0];
+      rec = Object.assign({}, base, { staff: st.id, staffNome: st.nome });
+      const v = window.RIEP.voce(rec), o2 = Object.assign({}, o, { [id]: v });
+      tx.set(doc(colP, id), rec);
+      tx.set(doc(colB, id), { data: k, ini: ora, fine: ora + dur, staff: st.id });
+      tx.set(doc(colGi, k), { o: { [id]: v }, ult: id }, { merge: true });
+      tx.set(refPieni, { g: { [k]: window.RIEP.valorePieni(C, k, o2) || deleteField() }, ult: id }, { merge: true });
+      tx.set(doc(db, 'saloni', SALONE, 'clienti', utente.uid), Object.assign({ agg: Date.now() }, { nome: n, cogn: c, tel: t, mail: utente.email || '' }), { merge: true });
+    });
+  } catch (x) {
+    b.classList.remove('load');
+    if (preso) { ora = null; await avvisa('Questo orario è appena stato prenotato da un altro cliente: scegline un altro.'); indietro(); return; }
+    return E('Prenotazione non riuscita. Controlla la connessione e riprova.');
+  }
+  const st = { id: rec.staff, nome: rec.staffNome };
   b.classList.remove('load'); PROF = Object.assign(PROF || {}, { nome: n, cogn: c, tel: t });
   $('okTxt').textContent = `Ti aspettiamo ${dataLunga(giorno)} alle ${hm(ora)} con ${st.nome}.`;
   ULTIMA = rec;
@@ -393,6 +436,16 @@ function gcal(b) {
 }
 
 /* ---------- le mie prenotazioni ---------- */
+/* annullare: prenotazione, orario occupato (anche nella vecchia raccolta "busy") e riepilogo del giorno insieme */
+async function annullaMia(b) {
+  await runTransaction(db, async tx => {
+    const g = await tx.get(doc(colGi, b.data)), o = Object.assign({}, (g.exists() && g.data().o) || {}); delete o[b.id];
+    tx.update(doc(colP, b.id), { stato: 'annullata', annullataIl: Date.now(), annullataDa: 'cliente' });
+    tx.delete(doc(colB, b.id));
+    tx.set(doc(colGi, b.data), { o: { [b.id]: deleteField() }, ult: b.id }, { merge: true });
+    tx.set(refPieni, { g: { [b.data]: window.RIEP.valorePieni(C, b.data, o) || deleteField() }, ult: b.id }, { merge: true });
+  });
+}
 const attiva = b => b.stato !== 'annullata' && (b.data > oggi() || (b.data === oggi() && b.ini > oraMin()));
 const minutiA = b => (new Date(b.data + 'T00:00').getTime() + b.ini * 60000 - Date.now()) / 60000;
 function renderMie() {
@@ -408,7 +461,7 @@ function renderMie() {
     const b = MIE.find(z => z.id === k.dataset.x); if (!b) return;
     if (minutiA(b) < C.regole.annulloMin) { avvisa('Si può annullare dall’app fino a ' + fd(C.regole.annulloMin) + ' prima dell’appuntamento. Contatta il salone.'); return; }
     if (!await dialogo('Annullare la prenotazione?', dataLunga(b.data) + ' alle ' + hm(b.ini), 'Sì, annulla', 'No')) return;
-    try { const w = writeBatch(db); w.update(doc(colP, b.id), { stato: 'annullata', annullataIl: Date.now(), annullataDa: 'cliente' }); w.delete(doc(colB, b.id)); await w.commit(); toast('Prenotazione annullata'); }
+    try { await annullaMia(b); toast('Prenotazione annullata'); }
     catch (x) { avvisa('Non riesco ad annullare. Controlla la connessione e riprova.'); }
   });
 }
@@ -578,9 +631,8 @@ $('pOut').onclick = () => togliDispositivo().then(() => signOut(auth)).then(() =
 $('pDel').onclick = async () => {
   if (!await dialogo('Cancellare il profilo?', 'Le prenotazioni in programma verranno annullate e i tuoi dati cancellati. Non si può tornare indietro.', 'Sì, cancella', 'No')) return;
   try {
-    const w = writeBatch(db);
-    MIE.filter(attiva).forEach(b => { w.update(doc(colP, b.id), { stato: 'annullata', annullataIl: Date.now(), annullataDa: 'cliente' }); w.delete(doc(colB, b.id)); });
-    w.delete(doc(db, 'saloni', SALONE, 'clienti', utente.uid)); await w.commit();
+    for (const b of MIE.filter(attiva)) await annullaMia(b); /* una alla volta: ognuna aggiorna anche il riepilogo del suo giorno */
+    await deleteDoc(doc(db, 'saloni', SALONE, 'clienti', utente.uid));
     await deleteUser(auth.currentUser); toast('Profilo cancellato'); STORIA = ['ph']; mostraP('ph');
   } catch (x) { avvisa(x && x.code === 'auth/requires-recent-login' ? 'Per sicurezza esci, accedi di nuovo e riprova a cancellare il profilo.' : 'Cancellazione non riuscita. Riprova.'); }
 };

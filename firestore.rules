@@ -50,12 +50,65 @@ service cloud.firestore {
         allow delete: if staffScrive() || (request.auth != null
           && get(/databases/$(database)/documents/saloni/$(sid)/prenotazioni/$(id)).data.uid == request.auth.uid);
       }
+      // ----- RIEPILOGO PER GIORNO DEGLI ORARI OCCUPATI -----
+      // giorni/<data> = { o: { <id>: { i, f, s } } }: tutti leggono (niente dati personali), così l'app legge 1 documento per giorno.
+      // Il cliente può solo aggiungere la voce della sua prenotazione appena creata (uguale a orario e operatore della prenotazione)
+      // o togliere quella di una sua prenotazione che sta annullando; "ult" dice quale. Il titolare scrive tutto.
+      function pren(id) { return /databases/$(database)/documents/saloni/$(sid)/prenotazioni/$(id); }
+      function giornoClienteOk(data) {
+        let d = request.resource.data;
+        let r = resource == null ? {} : resource.data;
+        let id = d.ult;
+        let prima = r.get('o', {});
+        let dopo = d.get('o', {});
+        return id is string && dopo is map
+          && d.diff(r).affectedKeys().hasOnly(['o', 'ult'])
+          && dopo.diff(prima).affectedKeys().hasOnly([id])
+          && (id in dopo
+            ? (!(id in prima)
+              && getAfter(pren(id)).data.uid == request.auth.uid
+              && getAfter(pren(id)).data.stato == 'ok'
+              && getAfter(pren(id)).data.data == data
+              && dopo[id] == { 'i': getAfter(pren(id)).data.ini, 'f': getAfter(pren(id)).data.fine, 's': getAfter(pren(id)).data.staff })
+            : (get(pren(id)).data.uid == request.auth.uid
+              && getAfter(pren(id)).data.stato == 'annullata'));
+      }
+      match /giorni/{data} {
+        allow read: if true;
+        allow create, update: if staffScrive() || (request.auth != null && giornoClienteOk(data));
+        allow delete: if staffScrive();
+      }
+      // calendario/pieni = { g: { <data>: { s: [operatori senza orari liberi], c: firma } } }: giorni completi per il calendario dell'app.
+      // Il cliente può cambiare solo la voce del giorno della prenotazione che sta creando o annullando ("ult").
+      // calendario/stato: allineamento del riepilogo, lo scrive solo il gestionale.
+      function pieniClienteOk() {
+        let d = request.resource.data;
+        let r = resource == null ? {} : resource.data;
+        let p = getAfter(pren(d.ult)).data;
+        return d.ult is string && d.get('g', {}) is map
+          && d.diff(r).affectedKeys().hasOnly(['g', 'ult'])
+          && d.get('g', {}).diff(r.get('g', {})).affectedKeys().hasOnly([p.data])
+          && p.uid == request.auth.uid;
+      }
+      match /calendario/{nome} {
+        allow read: if true;
+        allow create, update: if staffScrive() || (request.auth != null && nome == 'pieni' && pieniClienteOk());
+        allow delete: if staffScrive();
+      }
+      // con soloRiepilogo = true (documento del salone, quando tutte le app sono aggiornate) una prenotazione del cliente
+      // è accettata solo se nello stesso invio aggiorna anche il riepilogo del suo giorno: le app vecchie non possono più prenotare
+      function riepilogoOk(id) {
+        return get(/databases/$(database)/documents/saloni/$(sid)).data.get('soloRiepilogo', false) != true
+          || id in getAfter(/databases/$(database)/documents/saloni/$(sid)/giorni/$(request.resource.data.data)).data.get('o', {});
+      }
+
       // prenotazioni: il cliente crea e vede solo le sue, può solo annullarle; il titolare gestisce tutto
       match /prenotazioni/{id} {
         allow read: if staffSalone() || (request.auth != null && resource.data.uid == request.auth.uid);
         allow create: if staffScrive() || (request.auth != null
           && request.resource.data.uid == request.auth.uid
-          && request.resource.data.stato == 'ok');
+          && request.resource.data.stato == 'ok'
+          && riepilogoOk(id));
         allow update: if staffScrive() || (request.auth != null
           && resource.data.uid == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stato','annullataIl','annullataDa'])
