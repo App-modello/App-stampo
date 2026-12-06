@@ -672,14 +672,18 @@ function seguiFid() {
   const u = utente;
   unsubFid = onSnapshot(query(colF, where('uid', '==', u.uid)), s => { if (utente !== u) return; FMIE = s.docs.map(d => d.data()).filter(m => !m.annullato); fidOk = true; if (PAG === 'pf') renderFid(); }, () => { fidOk = true; if (PAG === 'pf') renderFid(); });
 }
-/* prenotazioni del cliente: solo da oggi in avanti (servono un indice uid + data nel database;
-   se manca, si usa la ricerca di prima con tutte le prenotazioni del cliente) */
-const mieQ = (uid, tutte) => tutte ? query(colP, where('uid', '==', uid)) : query(colP, where('uid', '==', uid), where('data', '>=', oggi()));
+/* prenotazioni del cliente: solo quelle valide (stato 'ok', le annullate non si scaricano) da oggi in avanti.
+   Livello 0 = uid + stato + data (indice uid, stato, data); se l'indice manca si scende a
+   livello 1 = uid + data (indice uid, data) e poi a livello 2 = tutte le prenotazioni del cliente.
+   Se un giorno si aggiunge un altro stato valido oltre a 'ok', va aggiunto anche qui. */
+const mieQ = (uid, liv = 0) => liv >= 2 ? query(colP, where('uid', '==', uid))
+  : liv === 1 ? query(colP, where('uid', '==', uid), where('data', '>=', oggi()))
+  : query(colP, where('uid', '==', uid), where('stato', '==', 'ok'), where('data', '>=', oggi()));
 const senzaIndice = e => e && e.code === 'failed-precondition';
-async function leggiMie(uid) { try { return await getDocs(mieQ(uid)); } catch (e) { if (senzaIndice(e)) return getDocs(mieQ(uid, true)); throw e; } }
-function seguiMie(u, tutte) {
-  const fine = onSnapshot(mieQ(u.uid, tutte), s => { MIE = s.docs.map(d => d.data()); mieOk = true; sincLocali(); if (PAG === 'pm' || PAG === 'ph') mostraP(PAG); },
-    e => { if (!tutte && senzaIndice(e) && utente === u && unsubMie === fine) { unsubMie = seguiMie(u, true); return; } mieOk = true; });
+async function leggiMie(uid, liv = 0) { try { return await getDocs(mieQ(uid, liv)); } catch (e) { if (senzaIndice(e) && liv < 2) return leggiMie(uid, liv + 1); throw e; } }
+function seguiMie(u, liv = 0) {
+  const fine = onSnapshot(mieQ(u.uid, liv), s => { MIE = s.docs.map(d => d.data()); mieOk = true; sincLocali(); if (PAG === 'pm' || PAG === 'ph') mostraP(PAG); },
+    e => { if (liv < 2 && senzaIndice(e) && utente === u && unsubMie === fine) { unsubMie = seguiMie(u, liv + 1); return; } mieOk = true; });
   return fine;
 }
 onAuthStateChanged(auth, async u => {
