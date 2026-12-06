@@ -9,10 +9,18 @@ const PROG = 'demo-notifiche', RAD = `projects/${PROG}/databases/(default)/docum
 let ok = 0, ko = 0; const ctl = (n, v, extra) => { v ? ok++ : ko++; console.log(v ? 'OK ' : 'NO ', n, v ? '' : extra === undefined ? '' : JSON.stringify(extra)); };
 
 /* ---------- Firestore finto (emulatore) ---------- */
-const val = v => v === null ? { nullValue: null } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { mapValue: { fields: campi(v) } };
+/* il gestionale aggiornato scrive anche l'ora del server (modS, creatoS, aggS): qui è l'ora della prova.
+   gestNuovo = false simula un gestionale aperto che non ha ancora preso la versione nuova (solo ora del dispositivo). */
+let gestNuovo = true;
+const conOra = (p, d) => { if (!gestNuovo) return d; const x = { ...d };
+  if (/\/prenotazioni\//.test(p) && d.modSalone) x.modS = { __ts: d.modSalone };
+  if (/\/avvisi\//.test(p) && d.creato) x.creatoS = { __ts: d.creato };
+  if (/\/punti\//.test(p) && d.agg && d.id) x.aggS = { __ts: d.agg };
+  return x; };
+const val = v => v && v.__ts ? { timestampValue: new Date(v.__ts).toISOString() } : v === null ? { nullValue: null } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? (Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v }) : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { mapValue: { fields: campi(v) } };
 const campi = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, val(v)]));
 const H = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
-async function scrivi(l) { for (let i = 0; i < l.length; i += 200) { const r = await fetch(`${EMU}/v1/${RAD}:commit`, { method: 'POST', headers: H, body: JSON.stringify({ writes: l.slice(i, i + 200).map(([p, d, solo]) => ({ update: { name: `${RAD}/${p}`, fields: campi(d) }, ...(solo ? { updateMask: { fieldPaths: Object.keys(d) } } : {}) })) }) }); if (!r.ok) throw new Error(await r.text()); } }
+async function scrivi(l) { for (let i = 0; i < l.length; i += 200) { const r = await fetch(`${EMU}/v1/${RAD}:commit`, { method: 'POST', headers: H, body: JSON.stringify({ writes: l.slice(i, i + 200).map(([p, d0, solo]) => [p, conOra(p, d0), solo]).map(([p, d, solo]) => ({ update: { name: `${RAD}/${p}`, fields: campi(d) }, ...(solo ? { updateMask: { fieldPaths: Object.keys(d) } } : {}) })) }) }); if (!r.ok) throw new Error(await r.text()); } }
 const togli = p => fetch(`${EMU}/v1/${RAD}/${p}`, { method: 'DELETE', headers: H });
 const leggi = async p => (await (await fetch(`${EMU}/v1/${RAD}/${p}`, { headers: H })).json()).fields;
 
@@ -94,7 +102,9 @@ await vai(I(G, 656), I(G, 719));
 await scrivi([[`${SAL}/prenotazioni/A`, { data: '2026-12-12', ini: 615 }, true]]);
 /* 3b. il salone sposta un appuntamento e ne annulla altri (uno già passato, uno inserito a mano) alle 11:59 */
 const annS = { stato: 'annullata', annullataDa: 'salone', annullataIl: I(G, 719), modSalone: I(G, 719) };
-await scrivi([[`${SAL}/prenotazioni/S1`, { data: D1, ini: 960, fine: 990, staffNome: 'Marco', modSalone: I(G, 719) }, true], [`${SAL}/prenotazioni/S2`, annS, true], [`${SAL}/prenotazioni/S3`, annS, true], [`${SAL}/prenotazioni/S5`, annS, true]]);
+await scrivi([[`${SAL}/prenotazioni/S1`, { data: D1, ini: 960, fine: 990, staffNome: 'Marco', modSalone: I(G, 719) }, true], [`${SAL}/prenotazioni/S3`, annS, true], [`${SAL}/prenotazioni/S5`, annS, true]]);
+/* S2 annullato da un gestionale aperto non ancora aggiornato (solo ora del dispositivo): si trova lo stesso nei 3 giorni di passaggio */
+gestNuovo = false; await scrivi([[`${SAL}/prenotazioni/S2`, annS, true]]); gestNuovo = true;
 /* 4. comunicazione alle 12:00 a 319 clienti, con un promemoria nel mezzo e due giri insieme */
 guasti = { t100: 1, t101: 2 };
 await scrivi([[`${SAL}/avvisi/n1`, { id: 'n1', tipo: 'avviso', titolo: 'Novità', testo: 'Nuovo servizio', creato: I(G, 720), scade: I(G, 2880) }]]);
@@ -107,8 +117,8 @@ ctl('telefono registrato appena dopo il clic sull’interruttore: promemoria sì
 ctl('anche ai telefoni registrati prima e dopo un guasto di Firebase', ['t3', 't100', 't101'].every(t => n1.some(x => x.t === t)));
 const prim = Math.min(...n1.map(x => x.ora)), ult = Math.max(...n1.filter(x => !['t100', 't101'].includes(x.t)).map(x => x.ora));
 console.log('    primo telefono dopo', (prim - I(G, 720)) / 60000, 'min, ultimo dopo', (ult - I(G, 720)) / 60000, 'min');
-ctl('spostato dal salone: avviso con la data nuova, entro 3 minuti', di('t18', x => x.pagina === 'pm').length === 1 && di('t18', x => x.pagina === 'pm')[0].corpo === 'Ciao Nome18, il tuo appuntamento da Salone Prova è stato spostato a domani alle 16:00 con Marco.' && di('t18', x => x.pagina === 'pm')[0].titolo === 'Appuntamento spostato' && di('t18', x => x.pagina === 'pm')[0].canale === 'promemoria' && di('t18', x => x.pagina === 'pm')[0].ora - I(G, 719) <= 180000, di('t18', x => x.pagina === 'pm'));
-ctl('annullato dal salone: avviso', di('t19', x => x.pagina === 'pm').length === 1 && di('t19', x => x.pagina === 'pm')[0].corpo === 'Ciao Nome19, il tuo appuntamento di domani alle 15:30 da Salone Prova è stato annullato. Apri l’app per prenotarne un altro.' && di('t19', x => x.pagina === 'pm')[0].ora - I(G, 719) <= 180000, di('t19', x => x.pagina === 'pm'));
+ctl('spostato dal salone: avviso con la data nuova, entro 5 minuti anche senza campanello', di('t18', x => x.pagina === 'pm').length === 1 && di('t18', x => x.pagina === 'pm')[0].corpo === 'Ciao Nome18, il tuo appuntamento da Salone Prova è stato spostato a domani alle 16:00 con Marco.' && di('t18', x => x.pagina === 'pm')[0].titolo === 'Appuntamento spostato' && di('t18', x => x.pagina === 'pm')[0].canale === 'promemoria' && di('t18', x => x.pagina === 'pm')[0].ora - I(G, 719) <= 300000, di('t18', x => x.pagina === 'pm'));
+ctl('annullato dal salone: avviso', di('t19', x => x.pagina === 'pm').length === 1 && di('t19', x => x.pagina === 'pm')[0].corpo === 'Ciao Nome19, il tuo appuntamento di domani alle 15:30 da Salone Prova è stato annullato. Apri l’app per prenotarne un altro.' && di('t19', x => x.pagina === 'pm')[0].ora - I(G, 719) <= 300000, di('t19', x => x.pagina === 'pm'));
 ctl('annullato già passato: niente', !di('t15', x => x.pagina === 'pm').length, di('t15'));
 ctl('promemoria delle 12:00 (appuntamento 13:00) non aspetta la comunicazione', di('t9', x => /13:00/.test(x.corpo)).length === 1 && di('t9', x => /13:00/.test(x.corpo))[0].ora <= I(G, 724), di('t9'));
 /* 5. punti: 20 ricevuti + 30 di prima; un altro annullato subito */
@@ -130,7 +140,7 @@ await scrivi([[`${SAL}/avvisi/n2`, { id: 'n2', tipo: 'avviso', titolo: 'Notte', 
 await vai(I(G, 1320), I(G, 1329)); await scrivi([[`${SAL}/prenotazioni/S4`, { ...annS, annullataIl: I(G, 1330), modSalone: I(G, 1330) }, true]]);
 await vai(I(G, 1330), I(G, 1439)); await togli(`${SAL}/avvisi/n3`); await vai(I(D1, 0), I(D1, 479));
 ctl('nel silenzio non parte nessuna comunicazione', !inviati.some(x => x.titolo === 'Notte'));
-ctl('annullato dal salone di sera: avviso subito anche nel silenzio, e niente promemoria dopo', di('t26', x => /annullato/.test(x.corpo)).length === 1 && di('t26', x => /annullato/.test(x.corpo))[0].ora - I(G, 1330) <= 180000 && !di('t26', x => /Alle 10:00/.test(x.corpo)).length, di('t26'));
+ctl('annullato dal salone di sera: avviso subito anche nel silenzio, e niente promemoria dopo', di('t26', x => /annullato/.test(x.corpo)).length === 1 && di('t26', x => /annullato/.test(x.corpo))[0].ora - I(G, 1330) <= 300000 && !di('t26', x => /Alle 10:00/.test(x.corpo)).length, di('t26'));
 await vai(I(D1, 480), I(D1, 500));
 ctl('alle 8 parte a tutti; quella cancellata no', inviati.filter(x => x.titolo === 'Notte').length === 317 && !inviati.some(x => x.titolo === 'Cancellata') && inviati.find(x => x.titolo === 'Notte').ora >= I(D1, 480), inviati.filter(x => x.titolo === 'Notte').length);
 ctl('prenotazione fatta dopo: niente "24 ore", sì "1 ora"', di('t7', x => /Nome7/.test(x.corpo)).length === 0 && di('t7', x => /09:00/.test(x.corpo)).length === 1, di('t7'));

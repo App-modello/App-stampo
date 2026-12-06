@@ -6,8 +6,8 @@ Unico indirizzo pubblico: il **campanello** (vedi sotto), che il gestionale suon
 
 ## Cosa invia (lo decide il titolare nel gestionale → Notifiche push)
 - **Promemoria** prima degli appuntamenti, sempre all'orario giusto (anche nel silenzio, come scritto nel gestionale), con al massimo 2-3 minuti di ritardo. L'appuntamento si legge in quel momento: se è stato spostato o annullato vale la situazione vera.
-- **Comunicazioni** del salone: cercate ogni 5 minuti, circa 28 telefoni al minuto. Il titolare sceglie **Avviso** (chiusure, orari: va a chi ha `notifiche` e `notVer` 2) o **Promozione** (solo a chi ha anche `promo` vero).
-- **Appuntamenti fissati, annullati o spostati dal salone** (campi `modSalone` e `cambio` = `nuovo`/`spostato`/`annullato`, scritti dal gestionale; senza `cambio` si decide dallo stato): avviso al cliente dell'app in pochi secondi con il campanello (altrimenti entro 2-3 minuti), anche nel silenzio, solo per appuntamenti non ancora passati. Testi e interruttore nel gestionale (`notifiche.cambi`: `nuovo`, `annullato`, `spostato`). Ai clienti inseriti solo con il nome non arriva niente. Costa una lettura di Firebase ogni 2 minuti.
+- **Comunicazioni** del salone: subito con il campanello, altrimenti cercate ogni 10 minuti, circa 28 telefoni al minuto. Il titolare sceglie **Avviso** (chiusure, orari: va a chi ha `notifiche` e `notVer` 2) o **Promozione** (solo a chi ha anche `promo` vero).
+- **Appuntamenti fissati, annullati o spostati dal salone** (campi `modSalone` e `cambio` = `nuovo`/`spostato`/`annullato`, scritti dal gestionale; senza `cambio` si decide dallo stato): avviso al cliente dell'app in pochi secondi con il campanello (altrimenti entro 5 minuti), anche nel silenzio, solo per appuntamenti non ancora passati. Testi e interruttore nel gestionale (`notifiche.cambi`: `nuovo`, `annullato`, `spostato`). Ai clienti inseriti solo con il nome non arriva niente. Costa una lettura di Firebase ogni 2 minuti.
 - **Punti Fidelity** ricevuti, con il saldo.
 - **Clienti assenti**: alle 10, a chi manca esattamente da N giorni, non ha appuntamenti in programma e ha accettato le promozioni.
 - **Orario di silenzio** per comunicazioni, punti e assenti. Una comunicazione tolta durante il silenzio non parte.
@@ -25,7 +25,7 @@ Subito dopo punti dati, appuntamento spostato o annullato (clienti dell'app) e c
 - Chiamate senza pass valido: rifiutate senza leggere Firebase. Pass di chi non gestisce il salone (es. un cliente dell'app): 403, ricontrollato dopo un'ora; persone nuove controllate al massimo una ogni 10 secondi.
 - Al massimo un giro da campanello ogni 10 secondi per salone: i campanelli più vicini si segnano e li fa il giro del minuto dopo. Anche un campanello perso (giro occupato, rete) lo recupera il giro del minuto.
 - Il giro da campanello cerca subito spostamenti, annullamenti, comunicazioni e punti; silenzio, testi e interruttori restano quelli del gestionale.
-- Indirizzo nel gestionale: costante `CAMPANELLO` in `dash.js` (Radici) o `campanello` in `config.js` (stampo). Vuoto = niente campanello, solo i controlli di ogni 2-5 minuti.
+- Indirizzo nel gestionale: costante `CAMPANELLO` in `dash.js` (Radici) o `campanello` in `config.js` (stampo). Vuoto = niente campanello, solo i controlli di ogni 5-10 minuti.
 - Ogni campanello conta una richiesta sulle 100.000 gratuite al giorno di Cloudflare (più la richiesta preliminare del browser, ricordata per 2 ore).
 
 ## File
@@ -42,7 +42,9 @@ Subito dopo punti dati, appuntamento spostato o annullato (clienti dell'app) e c
 
 ## Limiti gratuiti di Cloudflare rispettati
 50 chiamate per giro (massimo misurato: entro 50, memoria compresa), 1.440 giri al giorno su 100.000 più i campanelli, un solo orologio su 5.
-Letture Firebase: circa 2.500-3.000 al giorno più 1 per cliente a ogni comunicazione (gratuite 50.000 al giorno per salone).
+Letture Firebase: circa 1.650 al giorno in una giornata tranquilla (2.200 nei 3 giorni dopo l'aggiornamento), più circa 4 per appuntamento (promemoria), circa 10 per punti dati e 1 per cliente a ogni comunicazione (gratuite 50.000 al giorno per salone). Prova: `prove/prova-letture.mjs`.
+
+**Ora del server (dal 06/12/2026):** il gestionale scrive `modS`, `creatoS` e `aggS` con `serverTimestamp()` accanto a `modSalone`, `creato` e `agg`. Il programma cerca solo quello dopo l'ultimo visto (`cambiS`, `avvisiS`, `puntiS` nella memoria), senza rileggere gli ultimi 15 minuti: l'orologio sbagliato di un telefono non fa perdere avvisi. Per 3 giorni dopo l'aggiornamento (`nuovoDal`) guarda anche l'ora del dispositivo, per i gestionali aperti con la versione vecchia. I promemoria (24 ore e 1 ora prima) si cercano con una sola ricerca.
 Il calcolo per giro (limite 10 ms) si può verificare davvero solo dopo l'installazione, nella pagina del Worker.
 
 ## Installazione (dalla cartella `notifiche-cloudflare`)

@@ -9,10 +9,16 @@ let ok = 0, ko = 0; const ctl = (n, v, extra) => { v ? ok++ : ko++; console.log(
 const aspetta = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Firestore finto ---------- */
-const val = v => typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(Math.round(v)) } : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { mapValue: { fields: campi(v) } };
+/* il gestionale aggiornato scrive anche l'ora del server (modS, creatoS, aggS) */
+const conOra = (p, d) => { const x = { ...d };
+  if (/\/prenotazioni\//.test(p) && d.modSalone) x.modS = { __ts: d.modSalone };
+  if (/\/avvisi\//.test(p) && d.creato) x.creatoS = { __ts: d.creato };
+  if (/\/punti\//.test(p) && d.agg && d.id) x.aggS = { __ts: d.agg };
+  return x; };
+const val = v => v && v.__ts ? { timestampValue: new Date(v.__ts).toISOString() } : typeof v === 'string' ? { stringValue: v } : typeof v === 'boolean' ? { booleanValue: v } : typeof v === 'number' ? { integerValue: String(Math.round(v)) } : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { mapValue: { fields: campi(v) } };
 const campi = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, val(v)]));
 const H = { Authorization: 'Bearer owner', 'Content-Type': 'application/json' };
-async function scrivi(l) { const r = await fetch(`${EMU}/v1/${RAD}:commit`, { method: 'POST', headers: H, body: JSON.stringify({ writes: l.map(([p, d, solo]) => ({ update: { name: `${RAD}/${p}`, fields: campi(d) }, ...(solo ? { updateMask: { fieldPaths: Object.keys(d) } } : {}) })) }) }); if (!r.ok) throw new Error(await r.text()); }
+async function scrivi(l) { const r = await fetch(`${EMU}/v1/${RAD}:commit`, { method: 'POST', headers: H, body: JSON.stringify({ writes: l.map(([p, d0, solo]) => [p, conOra(p, d0), solo]).map(([p, d, solo]) => ({ update: { name: `${RAD}/${p}`, fields: campi(d) }, ...(solo ? { updateMask: { fieldPaths: Object.keys(d) } } : {}) })) }) }); if (!r.ok) throw new Error(await r.text()); }
 
 /* ---------- chiavi di Google finte (quelle vere firmano i pass di Firebase) ---------- */
 const vera = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }), falsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
